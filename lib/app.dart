@@ -7,7 +7,9 @@ import 'core/models/app_update.dart';
 import 'core/routing/app_router.dart';
 import 'core/routing/app_routes.dart';
 import 'core/services/account_data_service.dart';
+import 'core/constants/storage_keys.dart';
 import 'core/services/app_services.dart';
+import 'core/services/local_storage_service.dart';
 import 'core/services/backup_import_service.dart';
 import 'core/services/book_import_service.dart';
 import 'core/services/book_repository.dart';
@@ -15,7 +17,6 @@ import 'core/services/bookmark_repository.dart';
 import 'core/services/reading_position_repository.dart';
 import 'core/services/chapter_repository.dart';
 import 'core/services/custom_font_service.dart';
-import 'core/services/excerpt_repository.dart';
 import 'core/services/import_site_repository.dart';
 import 'core/services/local_file_scanner.dart';
 import 'core/services/quote_repository.dart';
@@ -30,6 +31,7 @@ import 'core/services/wkarchive_service.dart';
 import 'core/settings/app_settings.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/app_typography.dart';
+import 'features/settings/widgets/changelog_dialog.dart';
 import 'features/settings/widgets/update_dialog.dart';
 
 /// 应用根组件。
@@ -67,13 +69,14 @@ class NakanoWenkuApp extends StatelessWidget {
         Provider<ReadingPreferencesRepository>.value(
           value: services.readingPreferences,
         ),
-        Provider<ExcerptRepository>.value(value: services.excerpts),
         Provider<QuoteRepository>.value(value: services.quotes),
         Provider<ReadingStatsRepository>.value(value: services.readingStats),
         Provider<BookmarkRepository>.value(value: services.bookmarks),
         Provider<TagRepository>.value(value: services.tags),
         Provider<TagWeightRepository>.value(value: services.tagWeights),
-        Provider<ReadingTimeService>.value(value: services.readingTime),
+        ChangeNotifierProvider<ReadingTimeService>(
+          create: (_) => services.readingTime,
+        ),
         Provider<ReadingPositionRepository>.value(
           value: services.readingPositions,
         ),
@@ -149,7 +152,37 @@ class _UpdateBootstrapState extends State<_UpdateBootstrap> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scheduleCheck());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _showChangelogOnce();
+      _scheduleCheck();
+    });
+  }
+
+  /// 更新后第一次启动弹一次「本次更新」卡片；
+  /// 首次安装（没记录过版本）只写基线，不打扰新用户。
+  Future<void> _showChangelogOnce() async {
+    final UserProfileController profile = context.read<UserProfileController>();
+    if (!profile.onboardingCompleted) {
+      return;
+    }
+    final LocalStorageService storage = AppServices.instance.storage;
+    final int seen = storage.getInt(StorageKeys.lastSeenVersionCode);
+    if (seen == AppConstants.versionCode) {
+      return;
+    }
+    await storage.setInt(
+      StorageKeys.lastSeenVersionCode,
+      AppConstants.versionCode,
+    );
+    if (seen == 0) {
+      return;
+    }
+    final BuildContext? dialogContext =
+        NakanoWenkuApp.navigatorKey.currentState?.overlay?.context;
+    if (dialogContext == null || !dialogContext.mounted) {
+      return;
+    }
+    await showChangelogDialog(dialogContext);
   }
 
   Future<void> _scheduleCheck() async {

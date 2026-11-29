@@ -9,7 +9,6 @@
 /// - `users`          账号基础信息（昵称、入驻时间、聚合标签）
 /// - `books`          书籍元数据
 /// - `reading_progress` 每本书独立阅读进度
-/// - `excerpts`       摘抄记录
 /// - `reading_stats`  阅读时长 / 打卡天数
 /// - `settings`       主题、毛玻璃参数、阅读偏好、水印等界面配置
 library;
@@ -20,14 +19,12 @@ import 'package:flutter/foundation.dart';
 
 import '../constants/app_constants.dart';
 import '../models/book.dart';
-import '../models/excerpt.dart';
 
 /// 同步实体的种类，与 Appwrite 的 collection 一一对应。
 enum SyncEntityKind {
   account,
   book,
   progress,
-  excerpt,
   readingStats,
   settings;
 
@@ -40,8 +37,6 @@ enum SyncEntityKind {
         return 'books';
       case SyncEntityKind.progress:
         return 'reading_progress';
-      case SyncEntityKind.excerpt:
-        return 'excerpts';
       case SyncEntityKind.readingStats:
         return 'reading_stats';
       case SyncEntityKind.settings:
@@ -195,7 +190,6 @@ class SyncSnapshotBuilder {
   /// 生成一份完整快照。
   ///
   /// - [books] 书籍列表（含阅读进度字段）
-  /// - [excerpts] 摘抄记录
   /// - [dailySeconds] 每日阅读秒数（键为 `yyyy-MM-dd`）
   /// - [settings] 界面配置（主题、毛玻璃、水印等）
   /// - [readingPreferences] 阅读偏好（字号、行距、页边距等）
@@ -204,7 +198,6 @@ class SyncSnapshotBuilder {
     required String userName,
     required int? accountCreatedAt,
     required List<Book> books,
-    required List<Excerpt> excerpts,
     required Map<String, int> dailySeconds,
     required int totalSeconds,
     required int checkInDays,
@@ -266,21 +259,6 @@ class SyncSnapshotBuilder {
             'lastChapterTitle': book.lastChapterTitle,
             'isFinished': book.isFinished,
             'lastReadAt': book.lastReadAt?.millisecondsSinceEpoch,
-          },
-        ),
-      );
-    }
-
-    for (final Excerpt excerpt in excerpts) {
-      documents.add(
-        SyncDocument(
-          kind: SyncEntityKind.excerpt,
-          documentId: _documentId(userId, excerpt.id),
-          updatedAt: excerpt.createdAt.millisecondsSinceEpoch,
-          data: <String, dynamic>{
-            ...excerpt.toJson(),
-            'userId': userId,
-            'createdAt': excerpt.createdAt.millisecondsSinceEpoch,
           },
         ),
       );

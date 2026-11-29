@@ -8,7 +8,7 @@ import '../../../core/widgets/thin_divider.dart';
 /// 阅读页右侧的液态玻璃侧边条。
 ///
 /// 上方竖排展示「书名-作者」，下方依次是
-/// 阅读设置 / 摘抄 / 目录 三个矢量图标按钮。
+/// 阅读设置 / 目录 两个矢量图标按钮。
 /// 「上一章 / 下一章」按钮已按需求整体删除，章节切换只走目录。
 class ReaderSidebar extends StatelessWidget {
   const ReaderSidebar({
@@ -16,14 +16,12 @@ class ReaderSidebar extends StatelessWidget {
     required this.bookLabel,
     required this.textColor,
     required this.onSettings,
-    required this.onExcerpt,
     required this.onCatalog,
   });
 
   final String bookLabel;
   final Color textColor;
   final VoidCallback onSettings;
-  final VoidCallback onExcerpt;
   final VoidCallback onCatalog;
 
   @override
@@ -64,12 +62,6 @@ class ReaderSidebar extends StatelessWidget {
             tooltip: '阅读设置',
             color: textColor,
             onTap: onSettings,
-          ),
-          _SideButton(
-            icon: Icons.format_quote_rounded,
-            tooltip: '摘抄',
-            color: textColor,
-            onTap: onExcerpt,
           ),
           _SideButton(
             icon: Icons.format_list_bulleted_rounded,

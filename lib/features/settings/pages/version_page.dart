@@ -117,7 +117,9 @@ class _VersionPageState extends State<VersionPage> {
 
     switch (result.install) {
       case ApkInstallResult.launched:
-        // 系统安装界面已经弹出，后续交给系统处理。
+        // 安装界面已拉起：直接退出当前进程，
+        // 新版本装好后用户重新打开就是新版，不会残留旧内存状态。
+        await SystemNavigator.pop();
         return;
       case ApkInstallResult.needPermission:
         await _askInstallPermission();

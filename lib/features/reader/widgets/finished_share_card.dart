@@ -37,7 +37,7 @@ class FinishedShareCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const Color ink = Color(0xFF2A241B);
-    const Color accent = Color(0xFF8A6A3C);
+    const Color accent = Color(0xFF4A4A45);
 
     return Container(
       width: 282,

@@ -13,6 +13,7 @@ import '../../core/widgets/placeholder_panel.dart';
 import '../../core/widgets/pressable_scale.dart';
 import '../../core/widgets/thin_divider.dart';
 import '../bookshelf/widgets/book_list_item.dart';
+import '../../core/services/reading_time_service.dart';
 import 'search_controller.dart';
 
 /// 搜索页。
@@ -36,6 +37,7 @@ class _SearchPageState extends State<SearchPage> {
   final TextEditingController _text = TextEditingController();
   final FocusNode _focus = FocusNode();
   LibrarySearchController? _controller;
+  ReadingTimeService? _readingTime;
 
   @override
   void initState() {
@@ -46,11 +48,19 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _readingTime?.removeListener(_handleDataChanged);
+    _readingTime = context.read<ReadingTimeService>();
+    // 阅读时长一变（排行榜数据源）就立刻重新载入书架数据。
+    _readingTime!.addListener(_handleDataChanged);
     if (_controller != null) {
       return;
     }
     _controller = LibrarySearchController(context.read<BookRepository>())
       ..loadBooks();
+  }
+
+  void _handleDataChanged() {
+    _controller?.loadBooks();
   }
 
   @override
@@ -66,6 +76,7 @@ class _SearchPageState extends State<SearchPage> {
     _focus.removeListener(_handleFocusChanged);
     _focus.dispose();
     _text.dispose();
+    _readingTime?.removeListener(_handleDataChanged);
     _controller?.dispose();
     super.dispose();
   }

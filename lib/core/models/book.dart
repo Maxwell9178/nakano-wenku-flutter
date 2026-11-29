@@ -37,7 +37,6 @@ class Book {
     this.lastReadAt,
     this.addedAt,
     this.totalReadMs = 0,
-    this.group,
     this.isComic = false,
   });
 
@@ -80,7 +79,6 @@ class Book {
   final int totalReadMs;
 
   /// 导入分组标签（用户自定义，可为空）。
-  final String? group;
 
   /// 是否为漫画（CBX / CBZ 图片压缩包）。
   final bool isComic;
@@ -132,11 +130,9 @@ class Book {
     DateTime? lastReadAt,
     DateTime? addedAt,
     int? totalReadMs,
-    String? group,
     bool? isComic,
     bool clearCoverPath = false,
     bool clearLastChapterTitle = false,
-    bool clearGroup = false,
   }) {
     return Book(
       number: number ?? this.number,
@@ -155,7 +151,6 @@ class Book {
       lastReadAt: lastReadAt ?? this.lastReadAt,
       addedAt: addedAt ?? this.addedAt,
       totalReadMs: totalReadMs ?? this.totalReadMs,
-      group: clearGroup ? null : (group ?? this.group),
       isComic: isComic ?? this.isComic,
     );
   }
@@ -176,7 +171,6 @@ class Book {
       'lastReadAt': lastReadAt?.millisecondsSinceEpoch,
       'addedAt': addedAt?.millisecondsSinceEpoch,
       'totalReadMs': totalReadMs,
-      'group': group,
       'isComic': isComic,
     };
   }
@@ -210,7 +204,6 @@ class Book {
       lastReadAt: _asDateTime(json['lastReadAt']),
       addedAt: _asDateTime(json['addedAt']),
       totalReadMs: _asInt(json['totalReadMs'], 0),
-      group: _asNullableString(json['group']),
       isComic: json['isComic'] == true,
     );
   }

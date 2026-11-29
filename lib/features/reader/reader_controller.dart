@@ -4,11 +4,9 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/models/book.dart';
 import '../../core/models/chapter.dart';
-import '../../core/models/excerpt.dart';
 import '../../core/models/reading_preferences.dart';
 import '../../core/services/book_repository.dart';
 import '../../core/services/chapter_repository.dart';
-import '../../core/services/excerpt_repository.dart';
 import '../../core/services/quote_repository.dart';
 import '../../core/services/reading_position_repository.dart';
 import '../../core/services/reading_preferences_repository.dart';
@@ -18,13 +16,11 @@ import '../../core/services/reading_preferences_repository.dart';
 /// 只负责「数据 + 偏好 + 进度落盘」，不碰任何布局：
 /// * 章节正文与阅读偏好来自本地仓库；
 /// * 阅读进度按章节粒度回写到书籍记录（书架、详情页共用）；
-/// * 摘抄写入摘抄库时自动带上书名与章节信息。
 class ReaderController extends ChangeNotifier {
   ReaderController({
     required BookRepository books,
     required ChapterRepository chapterRepository,
     required ReadingPreferencesRepository preferencesRepository,
-    required ExcerptRepository excerptRepository,
     required QuoteRepository quoteRepository,
     required ReadingPositionRepository positions,
     required Book book,
@@ -32,7 +28,6 @@ class ReaderController extends ChangeNotifier {
   })  : _books = books,
         _chapterRepository = chapterRepository,
         _preferencesRepository = preferencesRepository,
-        _excerptRepository = excerptRepository,
         _quoteRepository = quoteRepository,
         _positions = positions,
         _book = book,
@@ -41,7 +36,6 @@ class ReaderController extends ChangeNotifier {
   final BookRepository _books;
   final ChapterRepository _chapterRepository;
   final ReadingPreferencesRepository _preferencesRepository;
-  final ExcerptRepository _excerptRepository;
   final QuoteRepository _quoteRepository;
   final ReadingPositionRepository _positions;
 
@@ -100,6 +94,23 @@ class ReaderController extends ChangeNotifier {
 
   /// 某一章上次读到的章内比例；没有记录返回 null。
   double? chapterPosition(int chapter) => _chapterPositions[chapter];
+
+  /// 第 [index] 章的正文字数（用于按字数计算阅读百分比）。
+  int chapterWords(int index) {
+    if (index < 0 || index >= _chapters.length) {
+      return 0;
+    }
+    return _chapters[index].wordCount;
+  }
+
+  /// 全书正文字数。
+  int get totalWords {
+    int sum = 0;
+    for (final Chapter chapter in _chapters) {
+      sum += chapter.wordCount;
+    }
+    return sum;
+  }
 
   /// 记录某一章读到的位置（异步落盘，不触发重建）。
   void recordChapterPosition(int chapter, double ratio) {
@@ -198,6 +209,28 @@ class ReaderController extends ChangeNotifier {
     _schedulePersist();
   }
 
+  /// 只刷新内存里的进度（用于百分比显示），不落盘。
+  ///
+  /// 需求：只有在本章停留超过 1 分钟才把进度「定」在这里，
+  /// 否则翻到书末快速浏览会把阅读进度带跑。
+  void previewProgress(double ratio) {
+    final double next = ratio.clamp(0.0, 1.0).toDouble();
+    if ((next - _progress).abs() < 0.0005) {
+      return;
+    }
+    _progress = next;
+  }
+
+  /// 真正把进度写进书籍记录（停留满 1 分钟后调用）。
+  void commitProgress(double ratio, {int? chapterIndex}) {
+    final double next = ratio.clamp(0.0, 1.0).toDouble();
+    _progress = next;
+    if (chapterIndex != null && _chapters.isNotEmpty) {
+      _currentChapter = chapterIndex.clamp(0, _chapters.length - 1);
+    }
+    _schedulePersist();
+  }
+
   /// 章节切换时同步「上次读到」信息。
   void setCurrentChapter(int index) {
     if (_chapters.isEmpty) {
@@ -253,26 +286,6 @@ class ReaderController extends ChangeNotifier {
       await selectBackground(ReadingBackground.lightId);
     }
     notifyListeners();
-  }
-
-  // ---------------- 摘抄 ----------------
-
-  /// 保存一段摘抄；[chapterIndex] 缺省时取当前章节。
-  Future<Excerpt?> saveExcerpt(String text, {int? chapterIndex}) async {
-    final String trimmed = text.trim();
-    if (trimmed.isEmpty) {
-      return null;
-    }
-    final int index = (chapterIndex ?? _currentChapter)
-        .clamp(0, _chapters.isEmpty ? 0 : _chapters.length - 1);
-    final String title = _chapters.isEmpty ? '正文' : _chapters[index].title;
-    return _excerptRepository.add(
-      bookNumber: _book.number,
-      bookTitle: _book.title,
-      chapterIndex: index,
-      chapterTitle: title,
-      text: trimmed,
-    );
   }
 
   // ---------------- 名言 ----------------

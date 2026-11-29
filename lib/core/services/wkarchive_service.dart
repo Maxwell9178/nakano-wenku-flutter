@@ -12,7 +12,6 @@ import '../constants/storage_keys.dart';
 import '../models/book.dart';
 import '../models/bookmark.dart';
 import '../models/chapter.dart';
-import '../models/excerpt.dart';
 import '../models/import_site.dart';
 import '../models/reading_preferences.dart';
 import '../settings/app_settings.dart';
@@ -20,9 +19,9 @@ import '../sync/appwrite_sync.dart';
 import 'book_repository.dart';
 import 'bookmark_repository.dart';
 import 'chapter_repository.dart';
-import 'excerpt_repository.dart';
 import 'import_site_repository.dart';
 import 'local_storage_service.dart';
+import 'reading_position_repository.dart';
 import 'reading_preferences_repository.dart';
 import 'reading_stats_repository.dart';
 import 'tag_weight_repository.dart';
@@ -55,7 +54,6 @@ class WkArchivePayload {
     required this.books,
     required this.chapters,
     required this.covers,
-    required this.excerpts,
     required this.preferences,
     required this.dailySeconds,
     required this.totalSeconds,
@@ -68,6 +66,7 @@ class WkArchivePayload {
     required this.exportedAt,
     this.bookmarks = const <Bookmark>[],
     this.tagScores = const <String, int>{},
+    this.chapterPositions = const <String, Map<String, double>>{},
   });
 
   final String userName;
@@ -76,7 +75,6 @@ class WkArchivePayload {
   final List<Book> books;
   final Map<int, List<Chapter>> chapters;
   final Map<int, WkArchiveCover> covers;
-  final List<Excerpt> excerpts;
   final ReadingPreferences preferences;
   final Map<String, int> dailySeconds;
   final int totalSeconds;
@@ -91,6 +89,9 @@ class WkArchivePayload {
   /// 书签与标签权重（旧备份包缺失时为空）。
   final List<Bookmark> bookmarks;
   final Map<String, int> tagScores;
+
+  /// 每本书读到哪一章的哪一段：`书号 -> {章序号 -> 进度比例}`。
+  final Map<String, Map<String, double>> chapterPositions;
 
   bool get hasAvatar => avatarBytes != null && avatarBytes!.isNotEmpty;
 
@@ -136,7 +137,7 @@ class WkArchiveApplyResult {
 ///
 /// 数据包本质是把 zip 改后缀：
 /// ```
-/// info.json                       # 账号、设置、书籍元数据、摘抄、统计、偏好
+/// info.json                       # 账号、设置、书籍元数据、书签、统计、偏好
 /// avatar.png                      # 头像原图（原样复制）
 /// books/NW-0001/chapters.json     # 可选：章节正文
 /// books/NW-0001/cover.jpg         # 可选：书籍封面
@@ -147,7 +148,6 @@ class WkArchiveService {
     required BookRepository books,
     required ChapterRepository chapters,
     required ReadingPreferencesRepository readingPreferences,
-    required ExcerptRepository excerpts,
     required ReadingStatsRepository stats,
     required ImportSiteRepository importSites,
     required UserProfileController profile,
@@ -155,22 +155,22 @@ class WkArchiveService {
     required LocalStorageService storage,
     BookmarkRepository? bookmarks,
     TagWeightRepository? tagWeights,
+    ReadingPositionRepository? readingPositions,
   })  : _books = books,
         _chapters = chapters,
         _readingPreferences = readingPreferences,
-        _excerpts = excerpts,
         _stats = stats,
         _importSites = importSites,
         _profile = profile,
         _settings = settings,
         _storage = storage,
         _bookmarks = bookmarks,
-        _tagWeights = tagWeights;
+        _tagWeights = tagWeights,
+        _readingPositions = readingPositions;
 
   final BookRepository _books;
   final ChapterRepository _chapters;
   final ReadingPreferencesRepository _readingPreferences;
-  final ExcerptRepository _excerpts;
   final ReadingStatsRepository _stats;
   final ImportSiteRepository _importSites;
   final UserProfileController _profile;
@@ -178,6 +178,7 @@ class WkArchiveService {
   final LocalStorageService _storage;
   final BookmarkRepository? _bookmarks;
   final TagWeightRepository? _tagWeights;
+  final ReadingPositionRepository? _readingPositions;
 
   static const String fileExtension = 'wkarchive';
   static const String infoFileName = 'info.json';
@@ -370,8 +371,6 @@ class WkArchiveService {
         'unfinished': allBooks.length - finished,
       },
       'readingPreferences': _readingPreferences.load().toJson(),
-      'excerpts':
-          _excerpts.loadAll().map((Excerpt item) => item.toJson()).toList(),
       'readingStats': <String, dynamic>{
         'dailySeconds': _stats.dailySeconds,
         'totalSeconds': _stats.totalSeconds,
@@ -382,6 +381,8 @@ class WkArchiveService {
           .map((Bookmark item) => item.toJson())
           .toList(),
       'tagScores': _tagWeights?.loadRaw() ?? const <String, int>{},
+      'chapterPositions': _readingPositions?.exportAll() ??
+          const <String, Map<String, double>>{},
     };
   }
 
@@ -513,7 +514,7 @@ class WkArchiveService {
       books: books,
       chapters: chapters,
       covers: covers,
-      excerpts: _parseExcerpts(info['excerpts']),
+      chapterPositions: _parsePositions(info['chapterPositions']),
       preferences: _parsePreferences(info['readingPreferences']),
       dailySeconds: _asIntMap(stats['dailySeconds']),
       totalSeconds: _asInt(stats['totalSeconds']) ?? 0,
@@ -584,8 +585,8 @@ class WkArchiveService {
       }
     }
 
-    // 4. 摘抄 / 偏好 / 统计 / 快捷站点
-    await _excerpts.saveAll(payload.excerpts);
+    // 4. 偏好 / 统计 / 快捷站点
+    await _readingPositions?.importAll(payload.chapterPositions);
     await _bookmarks?.saveAll(payload.bookmarks);
     if (payload.tagScores.isNotEmpty) {
       await _tagWeights?.saveRaw(payload.tagScores);
@@ -655,25 +656,6 @@ class WkArchiveService {
 
     existing.sort((Book a, Book b) => a.number.compareTo(b.number));
     await _books.saveAll(existing);
-
-    // 摘抄：按「书名 + 正文」去重后合并。
-    final List<Excerpt> mergedExcerpts = _excerpts.loadAll();
-    final Set<String> seen = mergedExcerpts
-        .map((Excerpt item) => '${item.bookTitle}|${item.text}')
-        .toSet();
-    bool excerptChanged = false;
-    for (final Excerpt item in payload.excerpts) {
-      if (seen.add('${item.bookTitle}|${item.text}')) {
-        mergedExcerpts.add(item);
-        excerptChanged = true;
-      }
-    }
-    if (excerptChanged) {
-      mergedExcerpts.sort(
-        (Excerpt a, Excerpt b) => b.createdAt.compareTo(a.createdAt),
-      );
-      await _excerpts.saveAll(mergedExcerpts);
-    }
 
     // 阅读统计：同一日期取较大值，总时长直接相加。
     await _stats.mergeFrom(
@@ -789,21 +771,30 @@ class WkArchiveService {
     }
   }
 
-  List<Excerpt> _parseExcerpts(dynamic raw) {
-    if (raw is! List) {
-      return <Excerpt>[];
+  /// 解析 `书号 -> {章序号 -> 比例}` 的阅读位置表（旧备份包缺失时为空）。
+  Map<String, Map<String, double>> _parsePositions(dynamic raw) {
+    if (raw is! Map) {
+      return const <String, Map<String, double>>{};
     }
-    final List<Excerpt> list = <Excerpt>[];
-    for (final dynamic item in raw) {
-      if (item is Map) {
-        try {
-          list.add(Excerpt.fromJson(Map<String, dynamic>.from(item)));
-        } catch (_) {
-          // 单条摘抄损坏时跳过。
-        }
+    final Map<String, Map<String, double>> result =
+        <String, Map<String, double>>{};
+    raw.forEach((dynamic key, dynamic value) {
+      if (key is! String || value is! Map) {
+        return;
       }
-    }
-    return list;
+      final Map<String, double> inner = <String, double>{};
+      value.forEach((dynamic chapter, dynamic ratio) {
+        final double? parsed =
+            ratio is num ? ratio.toDouble() : double.tryParse('$ratio');
+        if (parsed != null) {
+          inner['$chapter'] = parsed.clamp(0.0, 1.0);
+        }
+      });
+      if (inner.isNotEmpty) {
+        result[key] = inner;
+      }
+    });
+    return result;
   }
 
   List<Bookmark> _parseBookmarks(dynamic raw) {

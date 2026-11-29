@@ -26,6 +26,7 @@ import 'pages/about_support_page.dart';
 import 'pages/book_list_page.dart';
 import 'pages/changelog_page.dart';
 import 'pages/check_in_page.dart';
+import '../../core/services/reading_time_service.dart';
 import 'profile_controller.dart';
 import 'widgets/tag_radar_chart.dart';
 
@@ -46,6 +47,7 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage> {
   ProfileController? _controller;
   Listenable? _listenable;
+  ReadingTimeService? _readingTime;
   bool _deleting = false;
 
   @override
@@ -62,10 +64,23 @@ class _ProfilePageState extends State<ProfilePage> {
     )..load();
 
     _controller = controller;
+    // 阅读时长 / 标签权重一更新，雷达图与统计立刻重绘。
+    _readingTime = context.read<ReadingTimeService>()
+      ..addListener(_handleReadingDataChanged);
     _listenable = Listenable.merge(<Listenable>[
       controller,
       context.read<UserProfileController>(),
     ]);
+  }
+
+  void _handleReadingDataChanged() {
+    _controller?.load();
+  }
+
+  @override
+  void dispose() {
+    _readingTime?.removeListener(_handleReadingDataChanged);
+    super.dispose();
   }
 
   @override
@@ -152,7 +167,7 @@ class _ProfilePageState extends State<ProfilePage> {
       context: context,
       title: '数据不可恢复',
       english: 'IRREVERSIBLE',
-      message: '账号资料、全部书籍与章节、摘抄、阅读时长、打卡记录、'
+      message: '账号资料、全部书籍与章节、阅读时长、打卡记录、'
           '偏好设置都会被永久清除，且无法恢复。\n\n确定要删除吗？',
       confirmLabel: '确认删除',
       danger: true,
@@ -496,8 +511,7 @@ class _ProfilePageState extends State<ProfilePage> {
           _EntryRow(
             icon: Icons.system_update_alt_rounded,
             title: '检查更新',
-            subtitle: '当前版本 v${AppConstants.versionName} · '
-                '${AppConstants.versionCode}',
+            subtitle: '当前版本 ${AppConstants.versionLabel}',
             brightness: brightness,
             onTap: _openVersionPage,
           ),
@@ -541,7 +555,7 @@ class _ProfilePageState extends State<ProfilePage> {
           _EntryRow(
             icon: Icons.history_rounded,
             title: '更新日志',
-            subtitle: '当前版本 v${AppConstants.versionName}',
+            subtitle: '当前版本 ${AppConstants.versionLabel}',
             brightness: brightness,
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(

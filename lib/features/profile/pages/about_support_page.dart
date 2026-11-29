@@ -348,7 +348,7 @@ class AboutSupportPage extends StatelessWidget {
             icon: Icons.system_update_alt_rounded,
             title: '版本与更新',
             english: 'VERSION',
-            trailing: 'v${AppConstants.versionName}',
+            trailing: AppConstants.versionLabel,
             brightness: brightness,
             onTap: () => Navigator.of(context).pushNamed(AppRoutes.version),
           ),

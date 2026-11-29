@@ -20,7 +20,7 @@ import 'widgets/avatar_picker.dart';
 /// 1. 新建本地账号：昵称 + 可选头像，完全离线，不需要手机号 / 邮箱；
 /// 2. 导入 .wkarchive 备份：恢复已有账号资料，导入完成直接进入书架。
 ///
-/// 备份导入与「我的 - 数据包导入」共用同一套流程，书籍、章节、摘抄、
+/// 备份导入与「我的 - 数据包导入」共用同一套流程，书籍、章节、书签、
 /// 阅读进度与打卡一并恢复；包内缺少 avatar.png 时自动使用默认空白头像。
 class OnboardingPage extends StatefulWidget {
   const OnboardingPage({super.key});

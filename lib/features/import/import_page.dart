@@ -837,12 +837,14 @@ class _ImportPageState extends State<ImportPage> {
     );
   }
 
-  /// 调整「自选合并」的卷顺序；返回 null 表示用户取消。
-  Future<List<int>?> _askMergeOrder(ImportPlan plan, Set<int> selection) async {
+  /// 导入前调整卷顺序；返回 null 表示用户取消。
+  ///
+  /// 扫描出来的文件顺序常常是乱的（文件名不规范、目录遍历顺序不稳定），
+  /// 所以无论分卷入库还是合并入库，都先让用户排一次序：
+  /// 分卷入库时它决定编号先后，合并入库时它决定章节拼接顺序。
+  Future<List<int>?> _askImportOrder(ImportPlan plan) async {
     final Brightness brightness = Theme.of(context).brightness;
     final List<int> order = plan.volumes
-        .where(
-            (ImportedVolume volume) => selection.contains(volume.sourceIndex))
         .map((ImportedVolume volume) => volume.sourceIndex)
         .toList();
     final Map<int, String> labels = <int, String>{
@@ -855,9 +857,9 @@ class _ImportPageState extends State<ImportPage> {
       builder: (BuildContext context) => StatefulBuilder(
         builder: (BuildContext context, StateSetter setLocal) {
           return GlassDialogCard(
-            title: '调整合并顺序',
-            english: 'MERGE ORDER',
-            message: '用上下箭头把卷排成正文的先后顺序，合并后章节就按这个顺序拼接。',
+            title: '调整导入顺序',
+            english: 'IMPORT ORDER',
+            message: '用上下箭头排好顺序：分卷入库时它决定编号先后，合并入库时它决定章节顺序。',
             content: SizedBox(
               height: 240,
               child: ListView.separated(
@@ -933,7 +935,7 @@ class _ImportPageState extends State<ImportPage> {
             ),
             actions: <Widget>[
               GlassDialogButton(
-                label: '按这个顺序合并',
+                label: '就按这个顺序',
                 primary: true,
                 onTap: () => Navigator.of(context).pop(order),
               ),
@@ -1057,14 +1059,14 @@ class _ImportPageState extends State<ImportPage> {
       mergeSelection = choice.selection;
     }
 
-    // 自选合并：允许调整合并进同一本书的卷顺序（文件夹里卷序常常是乱的）。
-    List<int>? mergeOrder;
-    if (mode == VolumeImportMode.mergeSelected && mergeSelection.length > 1) {
-      mergeOrder = await _askMergeOrder(plan, mergeSelection);
+    // 导入前统一调一次顺序：卷序常常是乱的，先排好再入库。
+    List<int>? importOrder;
+    if (plan.volumes.length > 1) {
+      importOrder = await _askImportOrder(plan);
       if (!mounted) {
         return;
       }
-      if (mergeOrder == null) {
+      if (importOrder == null) {
         _c.cancelImport();
         return;
       }
@@ -1076,29 +1078,11 @@ class _ImportPageState extends State<ImportPage> {
       return;
     }
 
-    final String? group = await showTextInputDialog(
-      context: context,
-      title: '分组标签',
-      english: 'Group',
-      message: '给这次导入的书打一个分组，之后可在书架与搜索里筛选；留空表示不分组。',
-      hintText: '例如：轻小说 / 2024 冬季',
-      initialValue: _c.lastGroup ?? '',
-      maxLength: 16,
-      confirmLabel: '继续',
-      allowEmpty: true,
-    );
-    if (!mounted) {
-      return;
-    }
-    _c.lastGroup =
-        (group == null || group.trim().isEmpty) ? null : group.trim();
-
     final ImportOutcome? outcome = await _c.commitPlan(
       plan,
       mode: mode,
       mergeSelection: mergeSelection,
-      group: _c.lastGroup,
-      mergeOrder: mergeOrder,
+      mergeOrder: importOrder,
       tags: pickedTags,
     );
     if (!mounted || outcome == null) {

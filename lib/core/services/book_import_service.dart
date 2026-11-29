@@ -199,7 +199,6 @@ class BookImportService {
     ImportPlan plan, {
     VolumeImportMode mode = VolumeImportMode.separate,
     Set<int> mergeSelection = const <int>{},
-    String? groupLabel,
     List<int>? mergeOrder,
     List<String> tags = const <String>[],
     void Function(ImportProgress progress)? onProgress,
@@ -299,9 +298,6 @@ class BookImportService {
         tags: tags,
         addedAt: DateTime.now(),
         isComic: group.first.document.isComic,
-        group: (groupLabel == null || groupLabel.trim().isEmpty)
-            ? null
-            : groupLabel.trim(),
       );
       created.add(book);
 

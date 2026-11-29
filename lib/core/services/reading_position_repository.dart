@@ -88,6 +88,57 @@ class ReadingPositionRepository {
     }
   }
 
+  /// 导出全部阅读位置，供 `.wkarchive` 打包（键为字符串，便于 JSON 序列化）。
+  Map<String, Map<String, double>> exportAll() {
+    final String? raw = _storage.getString(StorageKeys.chapterPositions);
+    if (raw == null || raw.isEmpty) {
+      return const <String, Map<String, double>>{};
+    }
+    try {
+      final dynamic decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        return const <String, Map<String, double>>{};
+      }
+      final Map<String, Map<String, double>> result =
+          <String, Map<String, double>>{};
+      decoded.forEach((dynamic key, dynamic value) {
+        if (value is! Map) {
+          return;
+        }
+        final Map<String, double> chapters = <String, double>{};
+        value.forEach((dynamic ck, dynamic cv) {
+          final double? ratio =
+              cv is num ? cv.toDouble() : double.tryParse('$cv');
+          if (ratio != null) {
+            chapters['$ck'] = ratio.clamp(0.0, 1.0).toDouble();
+          }
+        });
+        if (chapters.isNotEmpty) {
+          result['$key'] = chapters;
+        }
+      });
+      return result;
+    } catch (error) {
+      debugPrint('[NakanoWenku][positions] 导出失败：$error');
+      return const <String, Map<String, double>>{};
+    }
+  }
+
+  /// 用备份包里的位置覆盖本机位置。
+  Future<void> importAll(Map<String, Map<String, double>> positions) async {
+    if (positions.isEmpty) {
+      return;
+    }
+    try {
+      await _storage.setString(
+        StorageKeys.chapterPositions,
+        jsonEncode(positions),
+      );
+    } catch (error) {
+      debugPrint('[NakanoWenku][positions] 导入失败：$error');
+    }
+  }
+
   Future<void> clear() async {
     await _storage.remove(StorageKeys.chapterPositions);
   }

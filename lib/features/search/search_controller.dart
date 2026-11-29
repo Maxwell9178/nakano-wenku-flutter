@@ -96,10 +96,6 @@ class LibrarySearchController extends ChangeNotifier {
       return 4;
     }
     // 导入分组也能当关键词筛选。
-    final String? group = book.group;
-    if (group != null && group.toLowerCase().contains(keyword)) {
-      return 5;
-    }
     return -1;
   }
 }

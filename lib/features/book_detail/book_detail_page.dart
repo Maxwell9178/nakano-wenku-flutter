@@ -37,7 +37,7 @@ import '../../core/platform/platform_image.dart';
 /// 书籍详情页：封面 / 元信息 / 章节目录 / 标签管理 / 元数据编辑。
 ///
 /// 第 3 轮实现除「正文阅读」以外的全部详情页业务；
-/// 阅读、摘抄、读完标记留给后续轮次。
+/// 阅读与读完标记留给后续轮次。
 class BookDetailPage extends StatefulWidget {
   const BookDetailPage({super.key, required this.book});
 

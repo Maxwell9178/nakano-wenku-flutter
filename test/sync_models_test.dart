@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nakanowenku/core/models/app_update.dart';
 import 'package:nakanowenku/core/models/book.dart';
-import 'package:nakanowenku/core/models/excerpt.dart';
 import 'package:nakanowenku/core/sync/appwrite_sync.dart';
 
 /// 同步预留层与版本号的纯逻辑测试。
@@ -23,23 +22,12 @@ void main() {
       addedAt: DateTime.fromMillisecondsSinceEpoch(1690000000000),
     );
 
-    final Excerpt excerpt = Excerpt(
-      id: 'excerpt-1',
-      bookNumber: 1,
-      bookTitle: '测试书籍',
-      chapterIndex: 2,
-      chapterTitle: '第三章',
-      text: '摘抄内容',
-      createdAt: DateTime.fromMillisecondsSinceEpoch(1700000001000),
-    );
-
-    test('生成账号 / 书籍 / 进度 / 摘抄 / 统计 / 设置六类文档', () {
+    test('生成账号 / 书籍 / 进度 / 统计 / 设置五类文档', () {
       final AppwriteSyncPayload payload = SyncSnapshotBuilder.build(
         userId: 'user-1',
         userName: '书友',
         accountCreatedAt: 1690000000000,
         books: <Book>[book],
-        excerpts: <Excerpt>[excerpt],
         dailySeconds: <String, int>{'2026-11-20': 600},
         totalSeconds: 600,
         checkInDays: 1,
@@ -51,7 +39,6 @@ void main() {
       expect(payload.of(SyncEntityKind.account).length, 1);
       expect(payload.of(SyncEntityKind.book).length, 1);
       expect(payload.of(SyncEntityKind.progress).length, 1);
-      expect(payload.of(SyncEntityKind.excerpt).length, 1);
       expect(payload.of(SyncEntityKind.readingStats).length, 1);
       expect(payload.of(SyncEntityKind.settings).length, 1);
       expect(
@@ -70,7 +57,6 @@ void main() {
         userName: '书友',
         accountCreatedAt: null,
         books: <Book>[book],
-        excerpts: const <Excerpt>[],
         dailySeconds: const <String, int>{},
         totalSeconds: 0,
         checkInDays: 0,

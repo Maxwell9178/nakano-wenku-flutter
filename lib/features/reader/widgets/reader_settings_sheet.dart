@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
 import '../../../core/models/reading_preferences.dart';
@@ -154,7 +152,7 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
                       letterSpacing: 1.2,
                       fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
                       color: selected
-                          ? AppColors.accent(brightness)
+                          ? AppColors.textPrimary(brightness)
                           : AppColors.textTertiary(brightness),
                     ),
                     child: Text(_tabs[index]),
@@ -165,7 +163,10 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
                     height: 1.6,
                     width: selected ? 20 : 0,
                     decoration: BoxDecoration(
-                      color: AppColors.accent(brightness),
+                      color: AppColors.alpha(
+                        AppColors.textPrimary(brightness),
+                        0.85,
+                      ),
                       borderRadius: BorderRadius.circular(1),
                     ),
                   ),
@@ -607,7 +608,7 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
         ),
         _SwitchRow(
           title: '长按菜单',
-          description: '长按空白处唤起目录、摘抄与设置菜单',
+          description: '长按空白处唤起目录与阅读设置菜单',
           value: _prefs.longPressMenu,
           onChanged: (bool value) =>
               _update(_prefs.copyWith(longPressMenu: value)),

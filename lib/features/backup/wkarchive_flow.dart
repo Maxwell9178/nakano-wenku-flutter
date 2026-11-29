@@ -88,7 +88,7 @@ class WkArchiveFlow {
         return GlassDialogCard(
           title: '导出数据包',
           english: 'EXPORT .WKARCHIVE',
-          message: '基础数据包含账号、书籍记录、摘抄、统计与设置；'
+          message: '基础数据包含账号、书籍记录、书签、统计与设置；'
               '带上书籍文件后可以用备份直接恢复正文。'
               '${bookCount == 0 ? '\n\n当前还没有书籍，只能导出基础数据。' : ''}',
           actions: <Widget>[
@@ -305,7 +305,7 @@ class WkArchiveFlow {
           title: '导入方式',
           english: 'IMPORT MODE',
           message: '备份来自「${payload.userName}」，$bookLabel。\n\n'
-              '完全覆盖会清空本机现有的书籍、摘抄与统计；'
+              '完全覆盖会清空本机现有的书籍、书签与统计；'
               '合并导入会保留现有数据，重复书籍自动跳过。',
           actions: <Widget>[
             GlassDialogButton(

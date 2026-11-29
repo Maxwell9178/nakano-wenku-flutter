@@ -83,7 +83,11 @@ class ChapterRepository {
       if (bytes == null || bytes.isEmpty) {
         return null;
       }
-      return saveCoverBytes(bookNumber, bytes, _extensionOfPath(sourcePath));
+      return await saveCoverBytes(
+        bookNumber,
+        bytes,
+        _extensionOfPath(sourcePath),
+      );
     } catch (_) {
       return null;
     }

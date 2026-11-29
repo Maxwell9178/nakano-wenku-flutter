@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/grid_background.dart';
+import '../../../core/widgets/liquid_glass.dart';
 import '../../../core/widgets/page_top_bar.dart';
 import '../../../core/widgets/section_header.dart';
+import '../../../core/widgets/thin_divider.dart';
+import '../../../core/utils/feedback.dart';
 
 /// 纯文本说明页（安全声明 / 技术说明共用）。
 ///
@@ -126,7 +131,121 @@ class _AssetDocumentPageState extends State<AssetDocumentPage> {
           _buildBlock(brightness, block),
           const SizedBox(height: 14),
         ],
+        const SizedBox(height: 8),
+        _buildLinks(context, brightness),
       ],
+    );
+  }
+
+  /// 文档底部并列展示官方网站与 GitHub 仓库，均标注用途并可直接跳转。
+  Widget _buildLinks(BuildContext context, Brightness brightness) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        ThinDivider(
+          color: AppColors.alpha(AppColors.divider(brightness), 0.7),
+          margin: const EdgeInsets.only(bottom: 14),
+        ),
+        Text(
+          '项目地址',
+          style: TextStyle(
+            fontSize: 11,
+            letterSpacing: 1.6,
+            color: AppColors.textTertiary(brightness),
+          ),
+        ),
+        const SizedBox(height: 12),
+        LiquidGlass(
+          borderRadius: 20,
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
+          child: Column(
+            children: <Widget>[
+              _buildLinkRow(
+                context,
+                brightness,
+                icon: Icons.public_rounded,
+                label: '官方网站',
+                note: '下载最新版 · iPhone / iPad 网页版',
+                url: AppConstants.siteUrl,
+              ),
+              ThinDivider(
+                color: AppColors.alpha(AppColors.divider(brightness), 0.5),
+              ),
+              _buildLinkRow(
+                context,
+                brightness,
+                icon: Icons.code_rounded,
+                label: 'GitHub 仓库',
+                note: '源代码 · 更新日志 · 问题反馈',
+                url: AppConstants.repoUrl,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLinkRow(
+    BuildContext context,
+    Brightness brightness, {
+    required IconData icon,
+    required String label,
+    required String note,
+    required String url,
+  }) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () async {
+        final Uri? uri = Uri.tryParse(url);
+        if (uri == null) {
+          return;
+        }
+        final bool ok =
+            await launchUrl(uri, mode: LaunchMode.externalApplication);
+        if (!ok && context.mounted) {
+          showSoftMessage(context, '打不开浏览器，地址：$url');
+        }
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Row(
+          children: <Widget>[
+            Icon(icon, size: 17, color: AppColors.textSecondary(brightness)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary(brightness),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    note,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: AppColors.textTertiary(brightness),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.north_east_rounded,
+              size: 15,
+              color: AppColors.textTertiary(brightness),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

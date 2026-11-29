@@ -511,7 +511,7 @@ class AppSettingsController extends ChangeNotifier {
 
   /// 恢复出厂设置（删除账号时调用）。
   ///
-  /// 不直接清空 SharedPreferences：那里还有书籍、摘抄等其它模块的数据，
+  /// 不直接清空 SharedPreferences：那里还有书籍、书签等其它模块的数据，
   /// 各自通过自己的仓库清理，主题与玻璃参数在这里复位。
   Future<void> resetToDefaults() async {
     _themeMode = ThemeMode.system;

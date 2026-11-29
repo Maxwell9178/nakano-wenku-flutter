@@ -18,6 +18,9 @@ class PlatformStore {
 
   static bool get isWeb => false;
 
+  /// 原生平台不需要建表，保留同名方法让启动流程保持一条路径。
+  static Future<void> ensureReady() async {}
+
   static Future<Directory> _root() async {
     final Directory? cached = _rootCache;
     if (cached != null) {

@@ -19,14 +19,23 @@ class AppConstants {
   static const String repoUrl =
       'https://github.com/Maxwell9178/nakano-wenku-flutter';
 
+  /// 官方网站（GitHub Pages，同时也是 iPhone / iPad 网页版的入口）。
+  static const String siteUrl = 'https://maxwell9178.github.io/';
+
   /// 交流 Q 群号（版本页、关于作者页展示，可一键复制）。
   static const String qqGroup = '1126557550';
 
   // ---------------- 版本信息 ----------------
 
   /// 需与 pubspec.yaml 的 version 保持一致。
-  static const String versionName = '1.0.5';
-  static const int versionCode = 6;
+  /// 版本渠道标注：当前公开发布的是「公开版」。
+  static const String releaseChannel = '公开版';
+
+  static const String versionName = '1.0.6';
+  static const int versionCode = 7;
+
+  /// 形如「v1.0.6 · 公开版」，界面上展示版本号统一用它。
+  static String get versionLabel => 'v$versionName · $releaseChannel';
 
   // ---------------- 版本更新 ----------------
 

@@ -11,7 +11,7 @@ import 'tag_weight_repository.dart';
 /// 阅读页进入时 [start]，退到后台 / 退出阅读页时 [flush]，
 /// 时长累加到 [Book.totalReadMs] 并落盘；每次落盘后顺带重算雷达图权重。
 /// 只在本地记录，不上传任何数据。
-class ReadingTimeService {
+class ReadingTimeService extends ChangeNotifier {
   ReadingTimeService({
     required BookRepository books,
     required TagWeightRepository tagWeights,
@@ -65,6 +65,8 @@ class ReadingTimeService {
       books[index] = book.copyWith(totalReadMs: book.totalReadMs + elapsedMs);
       await _books.saveAll(books);
       await _tagWeights.recompute(books);
+      // 时长与标签权重都变了，通知排行榜 / 雷达图立刻刷新。
+      notifyListeners();
     } catch (error) {
       // 计时是附加能力，失败不影响阅读体验。
       debugPrint('[NakanoWenku][reading-time] flush failed: $error');

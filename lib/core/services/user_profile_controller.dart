@@ -257,7 +257,7 @@ class UserProfileController extends ChangeNotifier {
         if (bytes == null || bytes.isEmpty) {
           return null;
         }
-        return _persistAvatarBytes(bytes);
+        return await _persistAvatarBytes(bytes);
       }
       final File source = File(sourcePath);
       if (!await source.exists()) {
@@ -281,7 +281,7 @@ class UserProfileController extends ChangeNotifier {
   Future<String?> _persistAvatarBytes(Uint8List bytes) async {
     try {
       if (PlatformStore.isWeb) {
-        return PlatformStore.writeBytes(
+        return await PlatformStore.writeBytes(
           'profile/avatar_${DateTime.now().millisecondsSinceEpoch}.png',
           bytes,
         );

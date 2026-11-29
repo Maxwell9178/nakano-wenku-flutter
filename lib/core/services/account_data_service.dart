@@ -6,7 +6,6 @@ import '../settings/app_settings.dart';
 import 'book_repository.dart';
 import 'bookmark_repository.dart';
 import 'chapter_repository.dart';
-import 'excerpt_repository.dart';
 import 'local_storage_service.dart';
 import 'reading_preferences_repository.dart';
 import 'reading_stats_repository.dart';
@@ -18,7 +17,7 @@ import 'user_profile_controller.dart';
 /// 清理顺序刻意先删文件、再删记录：
 /// 1. 章节正文与封面文件（按书籍编号）；
 /// 2. 书籍记录；
-/// 3. 摘抄、阅读偏好、自定义背景图、阅读统计；
+/// 3. 阅读偏好、自定义背景图、阅读统计；
 /// 4. 账号资料（头像文件 + 昵称等键）；
 /// 5. 全局外观设置复位。
 ///
@@ -32,7 +31,6 @@ class AccountDataService {
     required UserProfileController profile,
     required AppSettingsController settings,
     required ReadingStatsRepository stats,
-    required ExcerptRepository excerpts,
     required ReadingPreferencesRepository readingPreferences,
     required BookmarkRepository bookmarks,
     required TagWeightRepository tagWeights,
@@ -42,7 +40,6 @@ class AccountDataService {
         _profile = profile,
         _settings = settings,
         _stats = stats,
-        _excerpts = excerpts,
         _readingPreferences = readingPreferences,
         _bookmarks = bookmarks,
         _tagWeights = tagWeights;
@@ -53,7 +50,6 @@ class AccountDataService {
   final UserProfileController _profile;
   final AppSettingsController _settings;
   final ReadingStatsRepository _stats;
-  final ExcerptRepository _excerpts;
   final ReadingPreferencesRepository _readingPreferences;
   final BookmarkRepository _bookmarks;
   final TagWeightRepository _tagWeights;
@@ -78,7 +74,6 @@ class AccountDataService {
     }
 
     try {
-      await _excerpts.clear();
       await _bookmarks.clear();
       await _tagWeights.clear();
       await _readingPreferences.clearAll();

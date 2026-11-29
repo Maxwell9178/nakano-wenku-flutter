@@ -107,7 +107,7 @@ class _UpdateDialogBody extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(
-          '当前版本 v${AppConstants.versionName} · ${AppConstants.versionCode}',
+          '当前版本 ${AppConstants.versionLabel}',
           style: TextStyle(
             fontSize: 11,
             color: AppColors.textTertiary(brightness),

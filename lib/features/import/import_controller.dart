@@ -248,7 +248,6 @@ class ImportController extends ChangeNotifier {
   }
 
   /// 上一次使用的分组标签，作为下次导入时的默认值。
-  String? lastGroup;
 
   /// 解析选中文件。返回值交给页面决定是否弹「多卷导入方式」。
   Future<ImportPlan?> prepareSelected() async {
@@ -288,7 +287,6 @@ class ImportController extends ChangeNotifier {
     ImportPlan plan, {
     required VolumeImportMode mode,
     Set<int> mergeSelection = const <int>{},
-    String? group,
     List<int>? mergeOrder,
     List<String> tags = const <String>[],
   }) async {
@@ -296,7 +294,6 @@ class ImportController extends ChangeNotifier {
       plan,
       mode: mode,
       mergeSelection: mergeSelection,
-      groupLabel: group,
       mergeOrder: mergeOrder,
       tags: tags,
       onProgress: _handleProgress,

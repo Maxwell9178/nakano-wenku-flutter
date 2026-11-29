@@ -162,7 +162,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     const SizedBox(height: 28),
                     Center(
                       child: Text(
-                        '${AppConstants.appName} · v${AppConstants.versionName}',
+                        '${AppConstants.appName} · ${AppConstants.versionLabel}',
                         style: AppTypography.englishLabel(
                           brightness,
                           fontSize: 8.6,

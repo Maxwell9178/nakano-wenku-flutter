@@ -10,7 +10,6 @@ import 'bookmark_repository.dart';
 import 'reading_position_repository.dart';
 import 'chapter_repository.dart';
 import 'custom_font_service.dart';
-import 'excerpt_repository.dart';
 import 'import_site_repository.dart';
 import 'local_file_scanner.dart';
 import 'local_storage_service.dart';
@@ -60,9 +59,6 @@ class AppServices {
 
   /// 阅读偏好（排版 / 操作）与背景图库。
   late final ReadingPreferencesRepository readingPreferences;
-
-  /// 摘抄库。
-  late final ExcerptRepository excerpts;
 
   /// 名言名句（随包 assets，只读）。
   late final QuoteRepository quotes;
@@ -120,7 +116,6 @@ class AppServices {
     fileScanner = LocalFileScanner();
     importService = BookImportService(books: books, chapters: chapters);
     readingPreferences = ReadingPreferencesRepository(storage);
-    excerpts = ExcerptRepository(storage);
     quotes = QuoteRepository();
     readingStats = ReadingStatsRepository(storage)..load();
     bookmarks = BookmarkRepository(storage);
@@ -140,7 +135,6 @@ class AppServices {
       profile: profile,
       settings: settings,
       stats: readingStats,
-      excerpts: excerpts,
       readingPreferences: readingPreferences,
       bookmarks: bookmarks,
       tagWeights: tagWeights,
@@ -149,7 +143,6 @@ class AppServices {
       books: books,
       chapters: chapters,
       readingPreferences: readingPreferences,
-      excerpts: excerpts,
       stats: readingStats,
       importSites: importSites,
       profile: profile,
@@ -157,6 +150,7 @@ class AppServices {
       storage: storage,
       bookmarks: bookmarks,
       tagWeights: tagWeights,
+      readingPositions: readingPositions,
     );
     customFonts = CustomFontService(storage);
     // 上次导入的第三方字体需要在启动阶段重新注册（注册不跨进程保留）。

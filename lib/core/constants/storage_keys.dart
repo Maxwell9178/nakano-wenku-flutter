@@ -71,9 +71,6 @@ class StorageKeys {
   /// 用户上传过的阅读背景图库（JSON 数组，全局公共）。
   static const String readingBackgrounds = 'nw.reading.backgrounds';
 
-  /// 摘抄库（JSON 数组）。
-  static const String excerpts = 'nw.reading.excerpts';
-
   /// 书签库（JSON 数组，按书 + 章节位置存储，与阅读进度互不影响）。
   /// 按章节记录的阅读位置：{书号: {章序号: 章内比例}}。
   static const String chapterPositions = 'nw.reading.chapterPositions';
@@ -104,4 +101,7 @@ class StorageKeys {
 
   /// 用户点过「稍后提醒」的版本代号：同一版本不再自动弹窗。
   static const String updateSkippedVersionCode = 'nw.update.skippedVersionCode';
+
+  /// 已经看过「本次更新」卡片的版本号：每次更新只弹一次。
+  static const String lastSeenVersionCode = 'nw.update.lastSeenVersionCode';
 }
