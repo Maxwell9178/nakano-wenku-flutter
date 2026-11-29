@@ -125,13 +125,13 @@ class LiquidGlass extends StatelessWidget {
                 child: ClipPath(
                   clipper: _GlassEdgeBandClipper(
                     radius: borderRadius,
-                    bandWidth: (borderRadius * 0.22).clamp(5.0, 16.0) *
+                    bandWidth: (borderRadius * 0.26).clamp(6.0, 20.0) *
                         (0.45 + 1.05 * intensity),
                   ),
                   child: BackdropFilter(
                     filter: ui.ImageFilter.blur(
-                      sigmaX: sigma * (1.05 + 1.7 * intensity),
-                      sigmaY: sigma * (1.05 + 1.7 * intensity),
+                      sigmaX: sigma * (1.10 + 2.0 * intensity),
+                      sigmaY: sigma * (1.10 + 2.0 * intensity),
                     ),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
@@ -325,7 +325,7 @@ class _LiquidSheenPainter extends CustomPainter {
     final Paint pool = Paint()
       ..shader = RadialGradient(
         colors: <Color>[
-          AppColors.alpha(Colors.white, isDark ? 0.30 : 0.72),
+          AppColors.alpha(Colors.white, isDark ? 0.36 : 0.78),
           AppColors.alpha(Colors.white, isDark ? 0.10 : 0.26),
           Colors.transparent,
         ],
@@ -369,7 +369,7 @@ class _LiquidSheenPainter extends CustomPainter {
     final Paint rimPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.4
-      ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, 2.2)
+      ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, 2.6)
       ..shader = SweepGradient(
         startAngle: -2.6,
         endAngle: 1.2,
