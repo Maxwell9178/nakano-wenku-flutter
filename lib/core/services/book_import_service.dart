@@ -201,6 +201,7 @@ class BookImportService {
     Set<int> mergeSelection = const <int>{},
     List<int>? mergeOrder,
     List<String> tags = const <String>[],
+    Book? targetBook,
     void Function(ImportProgress progress)? onProgress,
   }) async {
     if (!plan.hasVolumes) {
@@ -225,6 +226,16 @@ class BookImportService {
         volumes: ordered,
         failures: plan.failures,
         totalFiles: plan.totalFiles,
+      );
+    }
+
+    // 合并进已有书籍：按上面的顺序把所有卷追加到目标书末尾，不新建书。
+    if (targetBook != null) {
+      return _appendToBook(
+        plan,
+        targetBook: targetBook,
+        existing: existing,
+        onProgress: onProgress,
       );
     }
 
@@ -322,6 +333,68 @@ class BookImportService {
     await _books.saveAll(all);
 
     return ImportOutcome(books: created, failures: plan.failures);
+  }
+
+  /// 把本次解析出的章节按顺序追加到 [targetBook] 末尾。
+  ///
+  /// 用于「把新导入的书合并进已有书籍」：不新建书、不换编号、不改书名，
+  /// 只把章节文件重写一遍，并同步更新字数与章节数。
+  Future<ImportOutcome> _appendToBook(
+    ImportPlan plan, {
+    required Book targetBook,
+    required List<Book> existing,
+    void Function(ImportProgress progress)? onProgress,
+  }) async {
+    final List<Chapter> appended = <Chapter>[];
+    for (final ImportedVolume volume in plan.volumes) {
+      appended.addAll(volume.document.chapters);
+    }
+    if (appended.isEmpty) {
+      return ImportOutcome(books: const <Book>[], failures: plan.failures);
+    }
+
+    for (final ImportedVolume volume in plan.volumes) {
+      onProgress?.call(ImportProgress(
+        index: volume.sourceIndex,
+        total: plan.totalFiles,
+        fileName: volume.sourceLabel,
+        fraction: 0.72,
+        message: '合并进 ${targetBook.id}',
+      ));
+    }
+
+    final List<Chapter> current = await _chapters.load(targetBook.number);
+    final List<Chapter> merged = <Chapter>[...current, ...appended];
+    await _chapters.save(targetBook.number, merged);
+
+    final int wordCount = merged.fold<int>(
+      0,
+      (int sum, Chapter chapter) => sum + chapter.wordCount,
+    );
+    final Book updated = targetBook.copyWith(
+      wordCount: wordCount,
+      chapterCount: merged.length,
+      isFinished: false,
+    );
+
+    final List<Book> all = <Book>[
+      for (final Book book in existing)
+        if (book.number == updated.number) updated else book,
+    ]..sort((Book a, Book b) => a.number.compareTo(b.number));
+    await _books.saveAll(all);
+
+    for (final ImportedVolume volume in plan.volumes) {
+      onProgress?.call(ImportProgress(
+        index: volume.sourceIndex,
+        total: plan.totalFiles,
+        fileName: volume.sourceLabel,
+        fraction: 1,
+        done: true,
+        message: '已合并进 ${updated.id}',
+      ));
+    }
+
+    return ImportOutcome(books: <Book>[updated], failures: plan.failures);
   }
 
   /// 便捷方法：解析 + 默认策略直接落盘（后台批处理用）。

@@ -1,16 +1,24 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+/// 系统相册选图通道：Android 端用 ACTION_PICK 直接调起相册 App。
+const MethodChannel _galleryChannel = MethodChannel('nakano_wenku/media');
+
 /// 让用户从**系统相册**里选一张图片，返回一个可长期读取的文件路径。
 ///
-/// 之前用 file_picker 会打开文件目录（Download/Documents），
-/// 需求要求图片类内容统一走系统相册选择器，因此这里改用 image_picker。
-/// 相册返回的通常是缓存目录里的临时文件，这里再复制一份到临时目录，
-/// 保证调用方拿到路径后不会因为系统清理缓存而失效。
+/// 图片类内容一律走相册：Android 走原生 ACTION_PICK（相册 App 本身），
+/// 其它平台 / 原生通道不可用时回落到 image_picker。
 Future<String?> pickImagePath({String prefix = 'picked_image'}) async {
+  final String? native = await _pickFromGalleryApp();
+  if (native != null) {
+    return native.isEmpty ? null : native;
+  }
+
   final XFile? picked = await ImagePicker().pickImage(
     source: ImageSource.gallery,
     maxWidth: 2400,
@@ -33,6 +41,21 @@ Future<String?> pickImagePath({String prefix = 'picked_image'}) async {
     return path;
   }
   return picked.path;
+}
+
+/// 返回 null 表示「原生通道不可用，请走兜底」，
+/// 返回空字符串表示「用户取消了」，返回路径表示选中。
+Future<String?> _pickFromGalleryApp() async {
+  if (kIsWeb) {
+    return null;
+  }
+  try {
+    return await _galleryChannel.invokeMethod<String>('pickImage');
+  } on MissingPluginException {
+    return null;
+  } on PlatformException {
+    return null;
+  }
 }
 
 String _extensionOf(String name) {

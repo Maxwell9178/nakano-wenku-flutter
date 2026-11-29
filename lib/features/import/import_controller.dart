@@ -7,7 +7,9 @@ import 'package:path/path.dart' as p;
 import '../../core/constants/app_constants.dart';
 import '../../core/platform/platform_store.dart';
 import '../../core/models/import_site.dart';
+import '../../core/models/book.dart';
 import '../../core/services/book_import_service.dart';
+import '../../core/services/book_repository.dart';
 import '../../core/services/import_site_repository.dart';
 import '../../core/services/local_file_scanner.dart';
 
@@ -20,12 +22,17 @@ class ImportController extends ChangeNotifier {
     required LocalFileScanner scanner,
     required BookImportService importService,
     required ImportSiteRepository siteRepository,
+    required BookRepository books,
   })  : _scanner = scanner,
         _importService = importService,
-        _siteRepository = siteRepository;
+        _siteRepository = siteRepository,
+        _books = books;
 
   /// 网页版选中的文件内容：key 是 [LocalFileEntry.path] 里的伪路径。
   final Map<String, Uint8List> _webBytes = <String, Uint8List>{};
+
+  /// 本地已有的书籍，供「合并进已有书籍」时选择目标。
+  List<Book> get existingBooks => _books.loadAll();
 
   /// 网页版没有文件系统，只能手动选文件，不能扫描目录。
   bool get canScanStorage => !PlatformStore.isWeb;
@@ -33,6 +40,7 @@ class ImportController extends ChangeNotifier {
   final LocalFileScanner _scanner;
   final BookImportService _importService;
   final ImportSiteRepository _siteRepository;
+  final BookRepository _books;
 
   /// 导入页支持的全部后缀（含暂不支持解析的 PDF / DOC，解析时会给出提示）。
   static const List<String> formatOptions = <String>[
@@ -289,6 +297,7 @@ class ImportController extends ChangeNotifier {
     Set<int> mergeSelection = const <int>{},
     List<int>? mergeOrder,
     List<String> tags = const <String>[],
+    Book? targetBook,
   }) async {
     final ImportOutcome outcome = await _importService.commit(
       plan,
@@ -296,6 +305,7 @@ class ImportController extends ChangeNotifier {
       mergeSelection: mergeSelection,
       mergeOrder: mergeOrder,
       tags: tags,
+      targetBook: targetBook,
       onProgress: _handleProgress,
     );
     _failures = outcome.failures;

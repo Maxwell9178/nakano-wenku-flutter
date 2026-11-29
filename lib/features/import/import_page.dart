@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/models/book.dart';
 import '../../core/models/import_site.dart';
 import '../../core/services/book_import_service.dart';
+import '../../core/services/book_repository.dart';
 import '../../core/services/import_site_repository.dart';
 import '../../core/services/local_file_scanner.dart';
 import '../../core/services/tag_repository.dart';
@@ -46,6 +48,7 @@ class _ImportPageState extends State<ImportPage> {
       scanner: context.read<LocalFileScanner>(),
       importService: context.read<BookImportService>(),
       siteRepository: context.read<ImportSiteRepository>(),
+      books: context.read<BookRepository>(),
     )..loadSites();
   }
 
@@ -842,6 +845,51 @@ class _ImportPageState extends State<ImportPage> {
   /// 扫描出来的文件顺序常常是乱的（文件名不规范、目录遍历顺序不稳定），
   /// 所以无论分卷入库还是合并入库，都先让用户排一次序：
   /// 分卷入库时它决定编号先后，合并入库时它决定章节拼接顺序。
+  /// 选择入库目标：新建书籍，或合并进已有的某一本。
+  Future<_TargetChoice?> _askImportTarget(List<Book> books) {
+    final Brightness brightness = Theme.of(context).brightness;
+    return showGlassDialog<_TargetChoice>(
+      context: context,
+      builder: (BuildContext context) {
+        return GlassDialogCard(
+          title: '入库方式',
+          english: 'IMPORT TARGET',
+          message: '可以把这次的书作为一个新书入库，也可以直接合并进已有的书。',
+          content: SizedBox(
+            height: 268,
+            child: ListView(
+              padding: EdgeInsets.zero,
+              children: <Widget>[
+                _TargetRow(
+                  title: '新建书籍',
+                  subtitle: '按卷数生成一本或多本新书',
+                  brightness: brightness,
+                  icon: Icons.add_rounded,
+                  onTap: () =>
+                      Navigator.of(context).pop(const _TargetChoice(null)),
+                ),
+                for (final Book book in books)
+                  _TargetRow(
+                    title: book.title,
+                    subtitle: '${book.id} · 已 ${book.chapterCount} 章',
+                    brightness: brightness,
+                    icon: Icons.merge_rounded,
+                    onTap: () => Navigator.of(context).pop(_TargetChoice(book)),
+                  ),
+              ],
+            ),
+          ),
+          actions: <Widget>[
+            GlassDialogButton(
+              label: '取消',
+              onTap: () => Navigator.of(context).pop(),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   Future<List<int>?> _askImportOrder(ImportPlan plan) async {
     final Brightness brightness = Theme.of(context).brightness;
     final List<int> order = plan.volumes
@@ -1040,6 +1088,52 @@ class _ImportPageState extends State<ImportPage> {
         context,
         plan.failures.isNotEmpty ? plan.failures.first : '没有解析出任何章节内容',
       );
+      return;
+    }
+
+    // 先问：作为新书入库，还是合并进已有的某本书。
+    Book? targetBook;
+    final List<Book> existingBooks = _c.existingBooks;
+    if (existingBooks.isNotEmpty) {
+      final _TargetChoice? target = await _askImportTarget(existingBooks);
+      if (!mounted) {
+        return;
+      }
+      if (target == null) {
+        _c.cancelImport();
+        return;
+      }
+      targetBook = target.book;
+    }
+
+    if (targetBook != null) {
+      // 合并进已有书：顺序决定章节追加次序，标签沿用目标书。
+      List<int>? mergeOrder;
+      if (plan.volumes.length > 1) {
+        mergeOrder = await _askImportOrder(plan);
+        if (!mounted) {
+          return;
+        }
+        if (mergeOrder == null) {
+          _c.cancelImport();
+          return;
+        }
+      }
+      final ImportOutcome? merged = await _c.commitPlan(
+        plan,
+        mode: VolumeImportMode.separate,
+        mergeOrder: mergeOrder,
+        targetBook: targetBook,
+      );
+      if (!mounted || merged == null) {
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      if (!mounted) {
+        return;
+      }
+      showSoftMessage(context, '已并入《${targetBook.title}》');
+      Navigator.of(context).maybePop();
       return;
     }
 
@@ -1413,6 +1507,70 @@ class _SmallTextButton extends StatelessWidget {
             letterSpacing: 0.5,
             color: AppColors.accent(brightness),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TargetChoice {
+  const _TargetChoice(this.book);
+
+  /// null 表示「作为新书入库」。
+  final Book? book;
+}
+
+class _TargetRow extends StatelessWidget {
+  const _TargetRow({
+    required this.title,
+    required this.subtitle,
+    required this.brightness,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final Brightness brightness;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        child: Row(
+          children: <Widget>[
+            Icon(icon, size: 17, color: AppColors.textSecondary(brightness)),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    title,
+                    maxLines: 2,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.35,
+                      color: AppColors.textPrimary(brightness),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      fontSize: 9.5,
+                      color: AppColors.textTertiary(brightness),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

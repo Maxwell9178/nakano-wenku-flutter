@@ -31,6 +31,7 @@ import '../../core/widgets/thin_divider.dart';
 import '../bookshelf/widgets/book_cover_art.dart';
 import '../reader/reader_arguments.dart';
 import 'book_detail_controller.dart';
+import 'pages/chapter_order_page.dart';
 import 'widgets/book_share_card.dart';
 import '../../core/platform/platform_image.dart';
 
@@ -532,9 +533,20 @@ class _BookDetailPageState extends State<BookDetailPage> {
             english: 'Contents',
             trailing: chapters.isEmpty
                 ? null
-                : _LinkText(
-                    label: _selecting ? '完成' : '多选',
-                    onTap: _toggleSelecting,
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      if (!_selecting)
+                        _LinkText(
+                          label: '调整顺序',
+                          onTap: () => _openChapterOrder(context),
+                        ),
+                      if (!_selecting) const SizedBox(width: 14),
+                      _LinkText(
+                        label: _selecting ? '完成' : '多选',
+                        onTap: _toggleSelecting,
+                      ),
+                    ],
                   ),
           ),
         ),
@@ -963,6 +975,17 @@ class _BookDetailPageState extends State<BookDetailPage> {
       return;
     }
     await _c.removeTag(tag);
+  }
+
+  Future<void> _openChapterOrder(BuildContext context) async {
+    final bool? changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (BuildContext context) => ChapterOrderPage(book: _c.book),
+      ),
+    );
+    if (changed == true && mounted) {
+      await _c.load();
+    }
   }
 
   Future<void> _confirmDeleteChapter(int index) async {

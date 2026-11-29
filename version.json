@@ -1,7 +1,7 @@
 {
-  "versionName": "1.0.6",
-  "versionCode": 7,
-  "preRelease": false,
-  "changelog": "1.0.6 公开版\n· 阅读进度百分比改按「当前页到全书开头」的字数统计，滚动时即时刷新，不再卡住\n· 阅读记忆改为停留满 1 分钟才记录，从目录跳章看书不会再把进度带走\n· 左右分页按真实排版分页，调整边距后立即重排，段落不再丢失\n· 删除阅读页的摘抄功能，长按菜单只保留目录、书签与阅读设置\n· 排行榜与兴趣雷达图实时刷新，读完一章立刻更新\n· 导入前可以先调整顺序，合并入库的章节按你排的顺序拼接\n· 合并入库时能直接选好标签，书名保持原样不再自动改\n· 删掉书籍的大分类，只保留标签筛选\n· .wkarchive 现在会记录每本书读到哪一章哪一段\n· 隐私与安全说明里补上官网与 GitHub 地址\n· 液态玻璃再调一档，动画更顺，阅读页掉帧减少\n· 更新后首次启动会弹一次「本次更新」卡片，之后不再打扰",
-  "downloadUrl": "https://github.com/Maxwell9178/nakano-wenku-flutter/releases/download/1.0.6/app-release.apk"
+  "versionName": "1.0.7",
+  "versionCode": 8,
+  "changelog": "1. 导入时可以合并进已有书籍\n2. 章节目录支持拖动调整顺序\n3. 调序后阅读位置跟随章节\n4. 图片选择改为直接打开系统相册",
+  "downloadUrl": "https://github.com/Maxwell9178/nakano-wenku-flutter/releases/download/1.0.7/app-release.apk",
+  "preRelease": false
 }

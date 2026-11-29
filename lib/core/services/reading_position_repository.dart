@@ -88,6 +88,35 @@ class ReadingPositionRepository {
     }
   }
 
+  /// 整本替换某本书的位置表（章节顺序调整后重排用）。
+  Future<void> replaceForBook(
+      int bookNumber, Map<int, double> positions) async {
+    final Map<String, Map<int, double>> all = await _loadRaw();
+    if (positions.isEmpty) {
+      all.remove('$bookNumber');
+    } else {
+      all['$bookNumber'] = <int, double>{
+        for (final MapEntry<int, double> entry in positions.entries)
+          entry.key: entry.value.clamp(0.0, 1.0).toDouble(),
+      };
+    }
+    final Map<String, Map<String, double>> encoded =
+        <String, Map<String, double>>{};
+    all.forEach((String key, Map<int, double> value) {
+      encoded[key] = value.map(
+        (int k, double v) => MapEntry<String, double>('$k', v),
+      );
+    });
+    try {
+      await _storage.setString(
+        StorageKeys.chapterPositions,
+        jsonEncode(encoded),
+      );
+    } catch (error) {
+      debugPrint('[NakanoWenku][positions] 重排失败：$error');
+    }
+  }
+
   /// 导出全部阅读位置，供 `.wkarchive` 打包（键为字符串，便于 JSON 序列化）。
   Map<String, Map<String, double>> exportAll() {
     final String? raw = _storage.getString(StorageKeys.chapterPositions);
