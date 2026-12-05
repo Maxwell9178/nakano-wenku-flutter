@@ -175,7 +175,16 @@ class BookCarouselState extends State<BookCarousel> {
     if (viewport <= 0) {
       return;
     }
-    _controller.position.jumpTo(target * viewport);
+    // PageView 的 page 并不等于 pixels / viewport：viewportFraction < 1 时
+    // 一页只占视口的 0.26，所以每页的像素宽度是 viewport * _viewportFraction。
+    // 之前直接乘 viewport，导致滑到一半就被夹到 maxScrollExtent，
+    // 表现为「点了后面一点就直接跳到最后一本」。
+    final double unit = viewport * _viewportFraction;
+    _controller.position.jumpTo(
+      (target * unit)
+          .clamp(0.0, _controller.position.maxScrollExtent)
+          .toDouble(),
+    );
     widget.onFractionChanged?.call(clamped);
   }
 

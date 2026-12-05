@@ -9,6 +9,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/models/book.dart';
 import '../../core/models/bookmark.dart';
 import '../../core/models/chapter.dart';
+import '../../core/platform/platform_store.dart';
 import '../../core/routing/app_routes.dart';
 import '../../core/services/book_repository.dart';
 import '../../core/services/tag_repository.dart';
@@ -743,9 +744,18 @@ class _BookDetailPageState extends State<BookDetailPage> {
   Future<void> _viewCover() async {
     final Book book = _c.book;
     final String? path = book.coverPath;
-    final File? file = (path == null || path.isEmpty) ? null : File(path);
-    if (file == null || !file.existsSync()) {
+    if (path == null || path.isEmpty) {
       showSoftMessage(context, '这本书还没有封面图片');
+      return;
+    }
+    // 封面可能存放在私有目录（返回 nwstore:// token），也可能是老版本的
+    // 绝对路径，统一交给 PlatformStore 解析，避免只有「路径字符串」没有文件。
+    final Uint8List? bytes = await PlatformStore.readBytes(path);
+    if (!mounted) {
+      return;
+    }
+    if (bytes == null || bytes.isEmpty) {
+      showSoftMessage(context, '封面图片读取失败，请重新导入这本书');
       return;
     }
     final Brightness brightness = Theme.of(context).brightness;
@@ -764,8 +774,8 @@ class _BookDetailPageState extends State<BookDetailPage> {
                   onTap: () => Navigator.of(dialogContext).pop(),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(12),
-                    child: PlatformImage(
-                      path: file.path,
+                    child: Image.memory(
+                      bytes,
                       fit: BoxFit.contain,
                       errorBuilder: (BuildContext context, Object error,
                           StackTrace? stack) {
@@ -788,7 +798,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
                     label: '保存到相册',
                     english: 'SAVE',
                     icon: Icons.download_rounded,
-                    onTap: () => _saveCover(file),
+                    onTap: () => _saveCover(bytes),
                   ),
                   const SizedBox(width: 12),
                   GhostButton(
@@ -817,9 +827,8 @@ class _BookDetailPageState extends State<BookDetailPage> {
     );
   }
 
-  Future<void> _saveCover(File file) async {
+  Future<void> _saveCover(Uint8List bytes) async {
     try {
-      final Uint8List bytes = await file.readAsBytes();
       await Gal.putImageBytes(bytes, album: 'NakanoWenku');
       if (mounted) {
         showSoftMessage(context, '封面已保存到相册');

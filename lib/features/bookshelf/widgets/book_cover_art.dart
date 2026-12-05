@@ -151,13 +151,15 @@ class BookCoverArt extends StatelessWidget {
           if (wasSynchronouslyLoaded) {
             return child;
           }
-          final Duration d = AppSettingsController.motion(260);
+          // 快速滑动书架时封面会被反复重建：这里只在解码完成时做一次很轻的
+          // 「贴上去」过渡，起始透明度不能是 0，否则滑动过程中会看到封面消失。
+          final Duration d = AppSettingsController.motion(160);
           return AnimatedOpacity(
-            opacity: frame == null ? 0 : 1,
+            opacity: frame == null ? 0.9 : 1,
             duration: d,
             curve: Curves.easeOut,
             child: AnimatedScale(
-              scale: frame == null ? 1.055 : 1,
+              scale: frame == null ? 1.02 : 1,
               duration: d,
               curve: Curves.easeOutCubic,
               child: child,

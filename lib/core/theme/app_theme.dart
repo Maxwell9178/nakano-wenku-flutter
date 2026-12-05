@@ -47,7 +47,12 @@ class AppTheme {
       outlineVariant: AppColors.alpha(divider, 0.6),
     );
 
-    final TextTheme textTheme = AppTypography.textTheme(brightness);
+    // 全局禁用文字下划线：正文、按钮、选中态都不该出现横线。
+    // 之前有用户反馈「按钮下面有黄色双线」，根源是文字样式继承了装饰色下划线。
+    final TextTheme textTheme = AppTypography.textTheme(brightness).apply(
+      decoration: TextDecoration.none,
+      decorationColor: Colors.transparent,
+    );
 
     return ThemeData(
       useMaterial3: true,
@@ -63,6 +68,12 @@ class AppTheme {
       hoverColor: Colors.transparent,
       dividerColor: divider,
       textTheme: textTheme,
+      // 选中文字的高亮与手柄同样用中性色，避免出现彩色（偏黄的）双线。
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: textPrimary,
+        selectionColor: AppColors.alpha(textPrimary, 0.18),
+        selectionHandleColor: textSecondary,
+      ),
       primaryTextTheme: textTheme,
       iconTheme: IconThemeData(color: textPrimary, size: 22),
       appBarTheme: AppBarTheme(

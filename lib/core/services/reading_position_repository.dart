@@ -10,6 +10,34 @@ import 'local_storage_service.dart';
 /// 书籍记录里只有一个整本书的 progress，退出后再进来只能回到章节开头；
 /// 长章节用户要重新翻很久。这里单独存一份细粒度位置：
 /// `{ "书的编号": { "章节序号": 0.42 } }`，与整体进度互不干扰。
+/// 精确续读锚点：某一章的某个字符偏移。
+///
+/// 只存比例不够用：同一比例在不同字号/边距下对应的文字完全不同，
+/// 续读会跳到别的段落。存字符偏移后可以按排版精确还原到那一行。
+class ReadingAnchor {
+  const ReadingAnchor({required this.chapter, required this.chars});
+
+  final int chapter;
+  final int chars;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'chapter': chapter,
+        'chars': chars,
+      };
+
+  static ReadingAnchor? fromJson(dynamic raw) {
+    if (raw is! Map) {
+      return null;
+    }
+    final int? chapter = int.tryParse('${raw['chapter']}');
+    final int? chars = int.tryParse('${raw['chars']}');
+    if (chapter == null || chars == null || chapter < 0 || chars < 0) {
+      return null;
+    }
+    return ReadingAnchor(chapter: chapter, chars: chars);
+  }
+}
+
 class ReadingPositionRepository {
   const ReadingPositionRepository(this._storage);
 
@@ -116,6 +144,74 @@ class ReadingPositionRepository {
       debugPrint('[NakanoWenku][positions] 重排失败：$error');
     }
   }
+
+  /// 读取某本书的精确续读锚点。
+  Future<ReadingAnchor?> loadAnchor(int bookNumber) async {
+    final String? raw = _storage.getString(StorageKeys.readingAnchor);
+    if (raw == null || raw.isEmpty) {
+      return null;
+    }
+    try {
+      final dynamic decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        return null;
+      }
+      return ReadingAnchor.fromJson(decoded['$bookNumber']);
+    } catch (error) {
+      debugPrint('[NakanoWenku][anchor] 读取失败：$error');
+      return null;
+    }
+  }
+
+  /// 写入某本书的精确续读锚点。
+  Future<void> saveAnchor(int bookNumber, ReadingAnchor anchor) async {
+    Map<String, dynamic> all = <String, dynamic>{};
+    final String? raw = _storage.getString(StorageKeys.readingAnchor);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final dynamic decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          all = Map<String, dynamic>.from(decoded);
+        }
+      } catch (error) {
+        debugPrint('[NakanoWenku][anchor] 旧数据损坏，已重置：$error');
+      }
+    }
+    all['$bookNumber'] = anchor.toJson();
+    try {
+      await _storage.setString(
+        StorageKeys.readingAnchor,
+        jsonEncode(all),
+      );
+    } catch (error) {
+      debugPrint('[NakanoWenku][anchor] 写入失败：$error');
+    }
+  }
+
+  /// 删除某本书的锚点（删除书籍时调用）。
+  Future<void> clearAnchor(int bookNumber) async {
+    final String? raw = _storage.getString(StorageKeys.readingAnchor);
+    if (raw == null || raw.isEmpty) {
+      return;
+    }
+    try {
+      final dynamic decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        return;
+      }
+      final Map<String, dynamic> all = Map<String, dynamic>.from(decoded);
+      if (all.remove('$bookNumber') != null) {
+        await _storage.setString(
+          StorageKeys.readingAnchor,
+          jsonEncode(all),
+        );
+      }
+    } catch (error) {
+      debugPrint('[NakanoWenku][anchor] 删除失败：$error');
+    }
+  }
+
+  /// 导出全部阅读位置
 
   /// 导出全部阅读位置，供 `.wkarchive` 打包（键为字符串，便于 JSON 序列化）。
   Map<String, Map<String, double>> exportAll() {

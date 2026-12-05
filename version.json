@@ -1,7 +1,18 @@
 {
-  "versionName": "1.0.7",
-  "versionCode": 8,
-  "changelog": "1. 导入时可以合并进已有书籍\n2. 章节目录支持拖动调整顺序\n3. 调序后阅读位置跟随章节\n4. 图片选择改为直接打开系统相册",
-  "downloadUrl": "https://github.com/Maxwell9178/nakano-wenku-flutter/releases/download/1.0.7/app-release.apk",
-  "preRelease": false
+  "versionName": "1.0.8",
+  "versionCode": 9,
+  "changelog": [
+    "续读改为精确锚点：回到上次那一行文字，不再跳错章节",
+    "一章停留满 1 分钟才保存进度，翻到别章看一眼不会污染记录",
+    "封面可查看大图并保存到相册（含 EPUB 自带封面）",
+    "书架封面加入缓存，快速拖动滑动条不再变灰块",
+    "修复滑动条点一下跳到末尾、拖动卡住",
+    "移除阅读页右下角百分比模块",
+    "全局关闭文字下划线与彩色选中手柄，去掉按钮下的黄线",
+    "书籍分享卡与读完卡片跟随主题与装饰色，去掉阅读进度",
+    "隐私与安全说明页并列展示官网与 GitHub 地址"
+  ],
+  "downloadUrl": "https://github.com/Maxwell9178/nakano-wenku-flutter/releases/download/1.0.8/app-release.apk",
+  "preRelease": false,
+  "releaseChannel": "公开版"
 }

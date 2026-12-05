@@ -65,7 +65,6 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   ReaderController? _controller;
   final ScrollController _scroll = ScrollController();
   final GlobalKey _listAreaKey = GlobalKey();
-  final ValueNotifier<int> _percent = ValueNotifier<int>(0);
 
   /// 每章标题所在位置的 key，用于章节定位。
   final List<GlobalKey> _chapterKeys = <GlobalKey>[];
@@ -82,9 +81,6 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   bool _immersive = false;
   bool _loaded = false;
 
-  /// 每章之前的累计字数（用于按字数算百分比）。
-  List<int> _chapterPrefix = const <int>[];
-  int _totalWords = 0;
   bool _positionSyncQueued = false;
 
   /// 是否由「目录 / 章节列表」明确指定章节进入：这类进入只停在章首。
@@ -94,6 +90,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   static const Duration _dwellThreshold = Duration(minutes: 1);
   int _dwellChapter = -1;
   DateTime _chapterEnteredAt = DateTime.now();
+
+  /// 精确续读用的锚点仓库（章节 + 章内字符偏移）。
+  ReadingPositionRepository? _positions;
 
   /// 正文字体（来自全局设置）。在 build 里统一读一次，
   /// 避免每段文字各自 watch 造成整章重建。
@@ -134,6 +133,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     }
     _flushReadingSeconds();
     _readingTime?.flush();
+    _commitReadingAnchor();
   }
 
   @override
@@ -154,6 +154,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _readingStats = context.read<ReadingStatsRepository>();
     _readingTime = context.read<ReadingTimeService>();
     _bookmarks = context.read<BookmarkRepository>();
+    _positions = context.read<ReadingPositionRepository>();
     // 从目录 / 详情页章节列表点进来的属于「明确指定章节」，
     // 这种进入方式必须停在该章开头，绝不能再按上次进度把用户拽回去。
     _explicitEntry = widget.chapterIndex > 0 ||
@@ -173,24 +174,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       return;
     }
     _ensureChapterKeys(controller.chapterCount);
-    _rebuildCharIndex(controller);
-    _percent.value = controller.progressPercent;
+    // 进入即开始计时这一章：停留满 1 分钟才允许把进度定在这里。
+    _dwellChapter = controller.currentChapter;
+    _chapterEnteredAt = DateTime.now();
     setState(() => _loaded = true);
     WidgetsBinding.instance.addPostFrameCallback((_) => _restorePosition());
     _startReadingClock();
-  }
-
-  /// 重建「每章之前累计字数」表，供百分比按字数计算。
-  void _rebuildCharIndex(ReaderController controller) {
-    final int count = controller.chapterCount;
-    final List<int> prefix = List<int>.filled(count, 0);
-    int acc = 0;
-    for (int i = 0; i < count; i++) {
-      prefix[i] = acc;
-      acc += controller.chapterWords(i);
-    }
-    _chapterPrefix = prefix;
-    _totalWords = acc == 0 ? 1 : acc;
   }
 
   /// 本章是否已经读够 1 分钟。
@@ -201,38 +190,93 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     return DateTime.now().difference(_chapterEnteredAt) >= _dwellThreshold;
   }
 
-  /// 切换章节时结算：只有停留满 1 分钟才把进度定在这里。
+  /// 离开某一章时结算：只有停留满 1 分钟才把「读到这一章末尾」写进去。
+  ///
+  /// 停在章末而不是章首，是因为用户已经把这一章看完了；下次续读落在
+  /// 这一章的最后一行，符合直觉。
   void _settleChapter(int previousChapter, ReaderController controller) {
-    if (previousChapter < 0) {
+    if (previousChapter < 0 || !_dwellSatisfied(previousChapter)) {
       return;
     }
-    if (!_dwellSatisfied(previousChapter)) {
-      return;
-    }
-    final double ratio = _charRatioAtFor(previousChapter);
-    controller.recordChapterPosition(previousChapter, ratio);
-    controller.commitProgress(ratio, chapterIndex: previousChapter);
+    final int words = controller.chapterWords(previousChapter);
+    final ReadingAnchor anchor =
+        ReadingAnchor(chapter: previousChapter, chars: words);
+    _positions?.saveAnchor(controller.book.number, anchor);
+    controller.recordChapterPosition(previousChapter, 1);
+    controller.commitProgress(
+      controller.chapterCount <= 0
+          ? 0
+          : (previousChapter + 1) / controller.chapterCount,
+      chapterIndex: previousChapter,
+    );
   }
 
-  /// 指定章在当前布局下的章内比例。
-  double _charRatioAtFor(int chapter) {
+  /// 当前阅读位置的精确锚点：第几章 + 章内第几个字。
+  ReadingAnchor? _currentAnchor() {
+    final ReaderController? controller = _controller;
+    if (controller == null || controller.chapterCount <= 0) {
+      return null;
+    }
+    final int chapter = controller.currentChapter;
+    if (controller.preferences.pageMode == ReaderPageMode.horizontal) {
+      final List<_ReaderSlice> slices = _slices;
+      if (slices.isEmpty) {
+        return ReadingAnchor(chapter: chapter, chars: 0);
+      }
+      final int index = _pageIndex.clamp(0, slices.length - 1);
+      final int sliceChapter = slices[index].chapterIndex;
+      int chars = 0;
+      for (int i = index - 1;
+          i >= 0 && slices[i].chapterIndex == sliceChapter;
+          i--) {
+        chars += slices[i].text.length;
+      }
+      return ReadingAnchor(chapter: sliceChapter, chars: chars);
+    }
     final RenderBox? area = _listRenderBox();
     if (area == null) {
-      return 0;
+      return ReadingAnchor(chapter: chapter, chars: 0);
     }
     final double? top = _chapterTop(chapter, area);
     if (top == null) {
-      return 0;
+      return ReadingAnchor(chapter: chapter, chars: 0);
     }
-    final ReaderController? controller = _controller;
-    final int total = controller?.chapterCount ?? 0;
-    final double? next = chapter + 1 < total
+    final double? next = chapter + 1 < controller.chapterCount
         ? _chapterTop(chapter + 1, area)
         : _chapterEndBottom(chapter, area);
     final double height =
         (next == null || next - top <= 1) ? area.size.height : next - top;
-    final double probe = area.size.height * 0.5;
-    return ((probe - top) / height).clamp(0.0, 1.0).toDouble();
+    final double ratio = (-top / height).clamp(0.0, 1.0).toDouble();
+    final int words = controller.chapterWords(chapter);
+    return ReadingAnchor(chapter: chapter, chars: (ratio * words).round());
+  }
+
+  /// 把当前锚点写进存储（含书籍进度与章内比例，供书架 / 详情页展示）。
+  void _commitReadingAnchor({bool force = false}) {
+    final ReaderController? controller = _controller;
+    final ReadingPositionRepository? positions = _positions;
+    if (controller == null || positions == null || !_loaded) {
+      return;
+    }
+    final int chapter = controller.currentChapter;
+    if (!force && !_dwellSatisfied(chapter)) {
+      return;
+    }
+    final ReadingAnchor? anchor = _currentAnchor();
+    if (anchor == null) {
+      return;
+    }
+    positions.saveAnchor(controller.book.number, anchor);
+    final int words = controller.chapterWords(anchor.chapter);
+    final double inChapter =
+        words <= 0 ? 0 : (anchor.chars / words).clamp(0.0, 1.0).toDouble();
+    controller.recordChapterPosition(anchor.chapter, inChapter);
+    controller.commitProgress(
+      controller.chapterCount <= 0
+          ? 0
+          : (anchor.chapter + inChapter) / controller.chapterCount,
+      chapterIndex: anchor.chapter,
+    );
   }
 
   /// 开始累计本次阅读时长。
@@ -262,19 +306,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    // 退出时若本章已读满 1 分钟，把进度定格在当前这一页最后一行。
-    final ReaderController? controller = _controller;
-    if (controller != null && _loaded) {
-      final int chapter = controller.currentChapter;
-      if (_dwellSatisfied(chapter)) {
-        final double ratio =
-            controller.preferences.pageMode == ReaderPageMode.horizontal
-                ? controller.progress
-                : _charRatioAt();
-        controller.recordChapterPosition(chapter, ratio);
-        controller.commitProgress(ratio, chapterIndex: chapter);
-      }
-    }
+    // 退出时若本章已读满 1 分钟，把当前位置定格成精确锚点。
+    _commitReadingAnchor();
     _flushReadingSeconds();
     _readingTime?.flush();
     _timeFlushTimer?.cancel();
@@ -283,7 +316,6 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _scroll.removeListener(_handleScroll);
     _scroll.dispose();
     _pages?.dispose();
-    _percent.dispose();
     _controller?.dispose();
     super.dispose();
   }
@@ -301,18 +333,17 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     }
   }
 
-  /// 恢复上次读到的地方。
+  /// 恢复上次读到的地方：按「章节 + 章内字符偏移」精确还原。
   ///
-  /// 旧实现只跳章节开头，用户续读永远要重新往下翻。现在按整本书的滚动
-  /// 比例还原到**同一处文字**：首帧拿到 maxScrollExtent 后直接定位，
-  /// 布局还没完成（高度为 0）时再等一帧重试。
-  void _restorePosition() {
+  /// 只存整本书百分比不够用：百分比在不同字号 / 边距下对应的文字不同，
+  /// 续读就会跳到别的段落。锚点存的是「第几章的第几个字」，
+  /// 配合本章实测高度换算成像素，能把上次那一行重新顶到屏幕顶部。
+  Future<void> _restorePosition() async {
     final ReaderController? controller = _controller;
-    if (controller == null) {
+    if (controller == null || !mounted) {
       return;
     }
-    _percent.value = controller.progressPercent;
-    // 明确指定章节进入：只停在该章开头。
+    // 明确指定章节进入（目录 / 详情页章节列表）：只停在该章开头。
     if (_explicitEntry) {
       final int chapter = widget.chapterIndex;
       if (chapter < 0 || chapter >= controller.chapterCount) {
@@ -321,32 +352,38 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       if (controller.preferences.pageMode == ReaderPageMode.horizontal) {
         _syncPageToChapter(chapter);
       } else {
-        final double saved = controller.chapterPosition(chapter) ?? 0;
         _jumpToChapter(chapter, animate: false);
-        if (saved > 0.01) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            _restoreChapterOffset(chapter, saved);
-          });
-        }
       }
       return;
     }
-    final double ratio = controller.progress.clamp(0.0, 1.0).toDouble();
-    if (ratio <= 0) {
+    final ReadingAnchor? anchor =
+        await _positions?.loadAnchor(controller.book.number);
+    if (!mounted) {
       return;
     }
+    if (anchor != null) {
+      _restoreAnchor(anchor, attempts: 4);
+      return;
+    }
+    // 老数据兜底：只有章节 + 章内比例可用。
+    final int chapter = controller.chapterCount <= 0
+        ? 0
+        : controller.currentChapter.clamp(0, controller.chapterCount - 1);
     if (controller.preferences.pageMode == ReaderPageMode.horizontal) {
-      _syncPageToChapter(controller.currentChapter);
+      _syncPageToChapter(chapter);
       return;
     }
-    _restoreByProgress(ratio, attempts: 3);
+    _jumpToChapter(chapter, animate: false);
+    final double ratio = controller.chapterPosition(chapter) ?? 0;
+    if (ratio > 0.01) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _restoreChapterOffset(chapter, ratio);
+      });
+    }
   }
 
-  /// 按「整本书进度」还原到具体文字位置。
-  ///
-  /// 进度现在是章节加权的，所以先还原到对应章节，再按章内比例往下偏移，
-  /// 这样续读落在上次读到的同一段文字上，而不是章节开头。
-  void _restoreByProgress(double progress, {required int attempts}) {
+  /// 按锚点还原滚动位置。
+  void _restoreAnchor(ReadingAnchor anchor, {required int attempts}) {
     if (!mounted) {
       return;
     }
@@ -354,51 +391,80 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (controller == null || controller.chapterCount <= 0) {
       return;
     }
-    if (!_scroll.hasClients || _scroll.position.maxScrollExtent <= 0) {
-      if (attempts > 0) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _restoreByProgress(progress, attempts: attempts - 1);
-        });
-      }
+    final int chapter = anchor.chapter.clamp(0, controller.chapterCount - 1);
+    if (controller.preferences.pageMode == ReaderPageMode.horizontal) {
+      _syncPageToAnchor(chapter, anchor.chars);
       return;
     }
-    final int total = controller.chapterCount;
-    final double scaled = progress.clamp(0.0, 1.0).toDouble() * total;
-    final int index = scaled.floor().clamp(0, total - 1);
-    final double intra = (scaled - index).clamp(0.0, 1.0).toDouble();
-    _jumpToChapter(index, animate: false);
-    if (intra <= 0.001) {
-      return;
-    }
+    _jumpToChapter(chapter, animate: false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients) {
+      if (!mounted) {
         return;
       }
       final RenderBox? area = _listRenderBox();
-      if (area == null) {
+      final bool ready =
+          _scroll.hasClients && _scroll.position.maxScrollExtent > 0;
+      final double? top = area == null ? null : _chapterTop(chapter, area);
+      if (!ready || area == null || top == null) {
+        if (attempts > 0) {
+          _restoreAnchor(anchor, attempts: attempts - 1);
+        }
         return;
       }
-      final double? top = _chapterTop(index, area);
-      if (top == null) {
-        return;
-      }
-      final double? nextTop = index + 1 < total
-          ? _chapterTop(index + 1, area)
-          : _chapterEndBottom(index, area);
+      final int words = controller.chapterWords(chapter);
+      final double ratio =
+          words <= 0 ? 0 : (anchor.chars / words).clamp(0.0, 1.0).toDouble();
+      final double? next = chapter + 1 < controller.chapterCount
+          ? _chapterTop(chapter + 1, area)
+          : _chapterEndBottom(chapter, area);
       final double height =
-          nextTop == null ? area.size.height : math.max(1.0, nextTop - top);
+          (next == null || next - top <= 1) ? area.size.height : next - top;
       final ScrollPosition position = _scroll.position;
-      final double target = (position.pixels + intra * height)
+      final double target = (position.pixels + ratio * height)
           .clamp(0.0, position.maxScrollExtent)
           .toDouble();
       _scroll.jumpTo(target);
     });
   }
 
-  /// 把滚动位置挪到「某一章的某个比例处」。
-  ///
-  /// 与 [_restoreByProgress] 的区别：这里明确知道章节，
-  /// 所以不需要按整本书比例反推，直接按章内高度偏移。
+  /// 分页模式：把锚点换算成页码。
+  void _syncPageToAnchor(int chapter, int chars) {
+    final List<_ReaderSlice> slices = _slices;
+    if (slices.isEmpty) {
+      _syncPageToChapter(chapter);
+      return;
+    }
+    int index = -1;
+    int running = 0;
+    int currentChapter = -1;
+    for (int i = 0; i < slices.length; i++) {
+      if (slices[i].chapterIndex != currentChapter) {
+        currentChapter = slices[i].chapterIndex;
+        running = 0;
+      }
+      if (currentChapter == chapter) {
+        final int length = slices[i].text.length;
+        if (index < 0) {
+          index = i;
+        }
+        if (chars < running + length) {
+          index = i;
+          break;
+        }
+        running += length;
+      }
+      if (currentChapter > chapter) {
+        break;
+      }
+    }
+    if (index < 0) {
+      _syncPageToChapter(chapter);
+      return;
+    }
+    _jumpToPage(index);
+  }
+
+  /// 把滚动位置挪到「某一章的某个比例处」（老数据兜底用）。
   void _restoreChapterOffset(int chapter, double ratio) {
     if (!mounted || !_scroll.hasClients) {
       return;
@@ -436,12 +502,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       return;
     }
 
-    // 1) 百分比每条滚动事件都立刻更新。这里只读两个数字，
-    //    开销可以忽略；以前把它塞进 120ms 节流里，手指停下后的
-    //    最后一次事件经常被吞掉，于是百分比就卡在旧值上不动。
-    _applyScrollProgress();
-
-    // 2) 章节名同步、章节末提示要读 RenderBox，仍然节流到 ~120ms。
+    // 章节名同步、章节末提示要读 RenderBox，节流到 ~120ms。
     if (_positionSyncQueued) {
       return;
     }
@@ -456,111 +517,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         return;
       }
       _syncReadingPosition();
-      _applyScrollProgress();
       _detectChapterEnding();
     });
-  }
-
-  /// 用「滚动偏移 / 可滚动总长」直接算出整本书进度。
-  ///
-  /// 读到最底部就是精确的 100%，不依赖章节高度的估算，
-  /// 也不会再出现「读完只显示 90%」。
-  void _applyScrollProgress() {
-    final ReaderController? controller = _controller;
-    if (controller == null || !_scroll.hasClients) {
-      return;
-    }
-    if (controller.preferences.pageMode == ReaderPageMode.horizontal) {
-      _applyPagedProgress();
-      return;
-    }
-    final ScrollPosition position = _scroll.position;
-    if (position.maxScrollExtent <= 0) {
-      _setPercent(100);
-      return;
-    }
-    // 到底了就是读完了，避免高度估算误差留下 1~2% 的尾巴。
-    if (position.pixels >= position.maxScrollExtent - 2) {
-      controller.previewProgress(1.0);
-      _setPercent(100);
-      return;
-    }
-    final double ratio = _charRatioAt(probeFromBottom: 0);
-    controller.previewProgress(ratio);
-    _setPercent((ratio * 100).round());
-  }
-
-  void _setPercent(int percent) {
-    final int value = percent.clamp(0, 100);
-    if (_percent.value != value) {
-      _percent.value = value;
-    }
-  }
-
-  /// 用「视口最下面那一行之前的所有字数 / 全书字数」算百分比。
-  ///
-  /// [probeFromBottom] 可以往上抬一点，用于分页模式与探测章节。
-  double _charRatioAt({double probeFromBottom = 0}) {
-    final ReaderController? controller = _controller;
-    final RenderBox? area = _listRenderBox();
-    if (controller == null || area == null || _totalWords <= 0) {
-      return controller == null ? 0 : controller.progress;
-    }
-    final int total = controller.chapterCount;
-    if (total <= 0) {
-      return 0;
-    }
-    final double probe = area.size.height - probeFromBottom;
-    final int start = controller.currentChapter;
-    int index = start;
-    for (int i = math.max(0, start - 3); i < math.min(total, start + 4); i++) {
-      final double? top = _chapterTop(i, area);
-      if (top == null) {
-        continue;
-      }
-      if (top <= probe) {
-        index = i;
-      }
-    }
-    final double? top = _chapterTop(index, area);
-    if (top == null) {
-      return controller.progress;
-    }
-    final double? next = index + 1 < total
-        ? _chapterTop(index + 1, area)
-        : _chapterEndBottom(index, area);
-    final double height =
-        (next == null || next - top <= 1) ? area.size.height : next - top;
-    final double intra = ((probe - top) / height).clamp(0.0, 1.0).toDouble();
-    final int before =
-        index < _chapterPrefix.length ? _chapterPrefix[index] : 0;
-    final int words = controller.chapterWords(index);
-    final double chars = before + words * intra;
-    return (chars / _totalWords).clamp(0.0, 1.0).toDouble();
-  }
-
-  /// 分页模式：直接按「已读切片字数 / 全部切片字数」算，天然就是字数占比。
-  void _applyPagedProgress() {
-    final ReaderController? controller = _controller;
-    final List<_ReaderSlice> slices = _slices;
-    if (controller == null || slices.isEmpty) {
-      return;
-    }
-    int totalChars = 0;
-    for (final _ReaderSlice slice in slices) {
-      totalChars += slice.text.length;
-    }
-    if (totalChars <= 0) {
-      return;
-    }
-    int read = 0;
-    final int current = _pageIndex.clamp(0, slices.length - 1);
-    for (int i = 0; i < current; i++) {
-      read += slices[i].text.length;
-    }
-    final double ratio = (read / totalChars).clamp(0.0, 1.0).toDouble();
-    controller.previewProgress(ratio);
-    _setPercent((ratio * 100).round());
   }
 
   /// 找出视口顶部附近的章节，只服务「顶部章节名」与章节末提示。
@@ -720,7 +678,6 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     }
     final int target = index.clamp(0, controller.chapterCount - 1);
     controller.setCurrentChapter(target);
-    _percent.value = controller.progressPercent;
     if (controller.preferences.pageMode == ReaderPageMode.horizontal) {
       _syncPageToChapter(target, animate: true);
     } else {
@@ -760,9 +717,21 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     }
     final _ReaderSlice slice = _slices[index];
     controller.setCurrentChapter(slice.chapterIndex);
-    // 分页模式下百分比按「已读字数 / 全书字数」计算。
     _pageIndex = index;
-    _applyPagedProgress();
+  }
+
+  /// 直接跳到第 index 页（续读还原用）。
+  void _jumpToPage(int index) {
+    if (_slices.isEmpty) {
+      return;
+    }
+    final int target = index.clamp(0, _slices.length - 1);
+    final PageController? pages = _pages;
+    if (pages != null && pages.hasClients) {
+      pages.jumpToPage(target);
+    }
+    _pageIndex = target;
+    _syncPagedProgress(target);
   }
 
   // ---------------------------------------------------------------- 交互动作
@@ -1344,7 +1313,6 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     return NotificationListener<ScrollNotification>(
       onNotification: (ScrollNotification notification) {
         if (notification is ScrollEndNotification) {
-          _applyScrollProgress();
           _syncReadingPosition();
         }
         return false;
@@ -1705,11 +1673,6 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                         child: Center(child: _buildSidebar(controller)),
                       ),
                     Positioned(
-                      right: 14,
-                      bottom: _immersive ? 58 : 20,
-                      child: _buildProgressPill(controller),
-                    ),
-                    Positioned(
                       left: 0,
                       right: 0,
                       bottom: _immersive ? 96 : 88,
@@ -1839,43 +1802,6 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       textColor: ReaderBackgroundView.textColor(controller.backgroundId),
       onSettings: _openSettings,
       onCatalog: _openCatalog,
-    );
-  }
-
-  Widget _buildProgressPill(ReaderController controller) {
-    return ValueListenableBuilder<int>(
-      valueListenable: _percent,
-      builder: (BuildContext context, int value, Widget? child) {
-        // 这里刻意不用 LiquidGlass：进度胶囊一直浮在滚动列表上，
-        // BackdropFilter 每帧都要重采样背景，是阅读页掉帧的主因之一。
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-          decoration: BoxDecoration(
-            color: AppColors.alpha(
-              ReaderBackgroundView.isDarkBackground(controller.backgroundId)
-                  ? Colors.black
-                  : Colors.white,
-              0.42,
-            ),
-            borderRadius: BorderRadius.circular(11),
-            border: Border.all(
-              color: AppColors.alpha(
-                ReaderBackgroundView.textColor(controller.backgroundId),
-                0.18,
-              ),
-              width: 0.8,
-            ),
-          ),
-          child: Text(
-            '$value%',
-            style: TextStyle(
-              fontSize: 10,
-              letterSpacing: 0.8,
-              color: ReaderBackgroundView.textColor(controller.backgroundId),
-            ),
-          ),
-        );
-      },
     );
   }
 

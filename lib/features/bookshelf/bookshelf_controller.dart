@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/models/book.dart';
+import '../../core/platform/platform_image.dart';
 import '../../core/services/book_repository.dart';
 
 /// 书架状态控制器。
@@ -76,6 +77,14 @@ class BookshelfController extends ChangeNotifier {
       ..clear()
       ..addAll(_repository.loadAll());
     _loaded = true;
+    // 预读一遍封面字节：滑动条快速拖动时书籍会被反复重建，
+    // 命中缓存后封面立刻就有，不会退回灰色方块。
+    for (final Book book in _books) {
+      final String? cover = book.coverPath;
+      if (cover != null && cover.isNotEmpty) {
+        PlatformImage.preload(cover);
+      }
+    }
     _currentIndex = _initialIndex();
     notifyListeners();
   }

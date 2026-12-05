@@ -75,6 +75,9 @@ class StorageKeys {
   /// 按章节记录的阅读位置：{书号: {章序号: 章内比例}}。
   static const String chapterPositions = 'nw.reading.chapterPositions';
 
+  /// 精确续读锚点：`{书号: {"chapter": 章序号, "chars": 章内字符偏移}}`。
+  static const String readingAnchor = 'nw.reading.anchor';
+
   static const String bookmarks = 'nw.reading.bookmarks';
 
   /// 批注库（JSON 数组，原文片段 + 用户批注）。

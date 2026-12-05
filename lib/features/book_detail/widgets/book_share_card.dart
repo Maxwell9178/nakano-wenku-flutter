@@ -22,29 +22,45 @@ import '../../bookshelf/widgets/book_cover_art.dart';
 ///
 /// 纯本地绘制：封面 + 书名 + 作者 + 累计阅读时长，
 /// 截图后保存到系统相册，不调用任何云端接口。
+/// 配色跟随当前主题与「装饰配色」，深色模式用深卡片、浅色模式用纸感卡片。
 class BookShareCard extends StatelessWidget {
   const BookShareCard({super.key, required this.book});
 
   final Book book;
 
-  static const Color _ink = Color(0xFF2A241B);
-  static const Color _accent = Color(0xFF8A6A3C);
+  /// 文本主色：深色卡片用近白，浅色卡片用墨色。
+  static Color ink(Brightness brightness) => brightness == Brightness.dark
+      ? const Color(0xFFF2F2EE)
+      : const Color(0xFF2A241B);
 
   @override
   Widget build(BuildContext context) {
+    final Brightness brightness = Theme.of(context).brightness;
+    final bool isDark = brightness == Brightness.dark;
+    final Color inkColor = ink(brightness);
+    final Color accent = AppColors.accent(brightness);
+
+    final List<Color> background = isDark
+        ? const <Color>[Color(0xFF1B1B1B), Color(0xFF0C0C0C)]
+        : const <Color>[Color(0xFFFCFAF4), Color(0xFFEFE8DA)];
+
     return Container(
-      width: 282,
+      width: 286,
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: <Color>[Color(0xFFFCFAF4), Color(0xFFEFE8DA)],
+          colors: background,
         ),
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(
+          color: AppColors.alpha(inkColor, isDark ? 0.10 : 0.08),
+          width: 0.9,
+        ),
       ),
       child: CustomPaint(
-        painter: const GridPainter(
-          lineColor: Color(0x11000000),
+        painter: GridPainter(
+          lineColor: isDark ? const Color(0x14FFFFFF) : const Color(0x11000000),
           step: 26,
           strokeWidth: 0.55,
         ),
@@ -57,14 +73,14 @@ class BookShareCard extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: <Widget>[
-                  const Text(
+                  Text(
                     'NAKANO WENKU',
                     style: TextStyle(
                       fontFamily: AppFonts.serif,
                       fontSize: 8.6,
                       letterSpacing: 2.6,
                       fontWeight: FontWeight.w600,
-                      color: _ink,
+                      color: inkColor,
                     ),
                   ),
                   Text(
@@ -73,16 +89,21 @@ class BookShareCard extends StatelessWidget {
                       fontFamily: AppFonts.serif,
                       fontSize: 8.6,
                       letterSpacing: 2.0,
-                      color: AppColors.alpha(_ink, 0.5),
+                      color: AppColors.alpha(inkColor, 0.5),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 14),
+              ThinDivider(
+                thickness: 0.7,
+                color: AppColors.alpha(inkColor, isDark ? 0.14 : 0.12),
+              ),
+              const SizedBox(height: 16),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  BookCoverArt(book: book, width: 76, height: 104),
+                  BookCoverArt(book: book, width: 78, height: 106),
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(
@@ -91,16 +112,16 @@ class BookShareCard extends StatelessWidget {
                         Text(
                           book.title,
                           softWrap: true,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontFamily: AppFonts.serif,
                             fontSize: 17,
                             height: 1.35,
                             fontWeight: FontWeight.w600,
                             letterSpacing: 0.6,
-                            color: _ink,
+                            color: inkColor,
                           ),
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 7),
                         Text(
                           book.author,
                           maxLines: 1,
@@ -108,17 +129,27 @@ class BookShareCard extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 10.5,
                             letterSpacing: 0.8,
-                            color: AppColors.alpha(_ink, 0.66),
+                            color: AppColors.alpha(inkColor, 0.66),
                           ),
                         ),
                         const SizedBox(height: 10),
-                        Text(
-                          book.id,
-                          style: const TextStyle(
-                            fontFamily: AppFonts.serif,
-                            fontSize: 9,
-                            letterSpacing: 1.4,
-                            color: _accent,
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.alpha(accent, 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            book.id,
+                            style: TextStyle(
+                              fontFamily: AppFonts.serif,
+                              fontSize: 9,
+                              letterSpacing: 1.2,
+                              color: accent,
+                            ),
                           ),
                         ),
                       ],
@@ -127,23 +158,23 @@ class BookShareCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 16),
-              const ThinDivider(
-                  width: 46, thickness: 1.0, color: Color(0x668A6A3C)),
+              ThinDivider(
+                width: 46,
+                thickness: 1.0,
+                color: AppColors.alpha(accent, isDark ? 0.55 : 0.45),
+              ),
               const SizedBox(height: 12),
               _MetaLine(label: '累计阅读', value: book.totalReadLabel),
               const SizedBox(height: 7),
               _MetaLine(label: '章节数量', value: '${book.chapterCount} 章'),
-              const SizedBox(height: 7),
-              _MetaLine(
-                  label: '阅读进度', value: '${(book.progress * 100).round()}%'),
               const SizedBox(height: 16),
               Text(
                 book.isComic ? '一页一页，慢慢看完。' : '一页一页，把故事读完。',
-                style: const TextStyle(
+                style: TextStyle(
                   fontFamily: AppFonts.serif,
                   fontSize: 11,
                   letterSpacing: 0.8,
-                  color: _accent,
+                  color: AppColors.alpha(accent, 0.92),
                 ),
               ),
             ],
@@ -162,6 +193,8 @@ class _MetaLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final Brightness brightness = Theme.of(context).brightness;
+    final Color inkColor = BookShareCard.ink(brightness);
     return Row(
       children: <Widget>[
         SizedBox(
@@ -171,18 +204,18 @@ class _MetaLine extends StatelessWidget {
             style: TextStyle(
               fontSize: 9.5,
               letterSpacing: 0.6,
-              color: AppColors.alpha(BookShareCard._ink, 0.52),
+              color: AppColors.alpha(inkColor, 0.52),
             ),
           ),
         ),
         Expanded(
           child: Text(
             value,
-            style: const TextStyle(
+            style: TextStyle(
               fontFamily: AppFonts.serif,
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
-              color: BookShareCard._ink,
+              color: inkColor,
             ),
           ),
         ),

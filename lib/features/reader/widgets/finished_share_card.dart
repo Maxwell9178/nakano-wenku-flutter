@@ -36,17 +36,23 @@ class FinishedShareCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const Color ink = Color(0xFF2A241B);
-    const Color accent = Color(0xFF4A4A45);
+    final Brightness brightness = Theme.of(context).brightness;
+    final bool isDark = brightness == Brightness.dark;
+    final Color ink =
+        isDark ? const Color(0xFFF2F2EE) : const Color(0xFF2A241B);
+    final Color accent = AppColors.accent(brightness);
+    final List<Color> background = isDark
+        ? const <Color>[Color(0xFF1B1B1B), Color(0xFF0C0C0C)]
+        : const <Color>[Color(0xFFFCFAF4), Color(0xFFEFE8DA)];
 
     return Container(
       width: 282,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(24),
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: <Color>[Color(0xFFFCFAF4), Color(0xFFEFE8DA)],
+          colors: background,
         ),
         boxShadow: <BoxShadow>[
           BoxShadow(
@@ -57,8 +63,8 @@ class FinishedShareCard extends StatelessWidget {
         ],
       ),
       child: CustomPaint(
-        painter: const GridPainter(
-          lineColor: Color(0x11000000),
+        painter: GridPainter(
+          lineColor: isDark ? const Color(0x14FFFFFF) : const Color(0x11000000),
           step: 26,
           strokeWidth: 0.55,
         ),
@@ -114,10 +120,10 @@ class FinishedShareCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              const ThinDivider(
+              ThinDivider(
                 width: 46,
                 thickness: 0.8,
-                color: Color(0x668A6A3C),
+                color: AppColors.alpha(accent, 0.42),
               ),
               const SizedBox(height: 12),
               _MetaLine(label: '总字数', value: book.wordCountLabel),
