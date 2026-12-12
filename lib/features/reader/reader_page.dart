@@ -761,6 +761,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     }
     final double? top = _chapterTop(chapter, area);
     if (top == null) {
+      // 目标章还没挂载：宁可停在当前位置，也别让挡板一直盖着正文。
+      _markPositioned();
       return;
     }
     final double? next = chapter + 1 < controller.chapterCount
