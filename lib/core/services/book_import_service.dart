@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 
 import '../models/book.dart';
 import '../models/chapter.dart';
+import '../platform/platform_store.dart';
 import 'book_parser.dart';
 import 'book_repository.dart';
 import 'chapter_repository.dart';
@@ -257,8 +258,12 @@ class BookImportService {
       ]);
 
       final List<Chapter> chapters = <Chapter>[];
+      final List<_ImageWrite> imageWrites = <_ImageWrite>[];
       for (final ImportedVolume volume in group) {
-        chapters.addAll(volume.document.chapters);
+        for (final Chapter chapter in volume.document.chapters) {
+          chapters
+              .add(_materializeChapter(chapter, volume.document, imageWrites));
+        }
       }
 
       final int wordCount = chapters.fold<int>(
@@ -295,6 +300,10 @@ class BookImportService {
           coverBytes,
           group.first.document.coverExtension,
         );
+      }
+
+      for (final _ImageWrite write in imageWrites) {
+        await PlatformStore.writeBytes(write.key, write.bytes);
       }
 
       await _chapters.save(number, chapters);
@@ -346,8 +355,12 @@ class BookImportService {
     void Function(ImportProgress progress)? onProgress,
   }) async {
     final List<Chapter> appended = <Chapter>[];
+    final List<_ImageWrite> imageWrites = <_ImageWrite>[];
     for (final ImportedVolume volume in plan.volumes) {
-      appended.addAll(volume.document.chapters);
+      for (final Chapter chapter in volume.document.chapters) {
+        appended
+            .add(_materializeChapter(chapter, volume.document, imageWrites));
+      }
     }
     if (appended.isEmpty) {
       return ImportOutcome(books: const <Book>[], failures: plan.failures);
@@ -365,6 +378,9 @@ class BookImportService {
 
     final List<Chapter> current = await _chapters.load(targetBook.number);
     final List<Chapter> merged = <Chapter>[...current, ...appended];
+    for (final _ImageWrite write in imageWrites) {
+      await PlatformStore.writeBytes(write.key, write.bytes);
+    }
     await _chapters.save(targetBook.number, merged);
 
     final int wordCount = merged.fold<int>(
@@ -461,4 +477,49 @@ class BookImportService {
     title = title.trim();
     return title.isEmpty ? rawTitle.trim() : title;
   }
+
+  /// 把章节内容里的 `[IMG:N]` 占位换成最终图片存储 key，并收集字节待落盘。
+  ///
+  /// key 里不含书号（形如 `images/时间戳-序号-N.ext`），因此换书号、
+  /// 合并进别的书都不需要迁移图片；删除书籍时由章节仓库按标记回收。
+  Chapter _materializeChapter(
+    Chapter chapter,
+    ParsedBook document,
+    List<_ImageWrite> writes,
+  ) {
+    if (document.images.isEmpty) {
+      return chapter;
+    }
+    bool changed = false;
+    final String content = chapter.content.replaceAllMapped(
+      RegExp(r'\[IMG:(\d+)\]'),
+      (Match match) {
+        final int index = int.tryParse(match.group(1)!) ?? -1;
+        if (index < 0 || index >= document.images.length) {
+          changed = true;
+          return '';
+        }
+        final String extension = index < document.imageExtensions.length
+            ? document.imageExtensions[index]
+            : '.png';
+        final String key =
+            'images/${DateTime.now().microsecondsSinceEpoch}-${writes.length}-$index$extension';
+        writes.add(_ImageWrite(key: key, bytes: document.images[index]));
+        changed = true;
+        return '[IMG:$key]';
+      },
+    );
+    if (!changed) {
+      return chapter;
+    }
+    return Chapter.fromText(chapter.title, content);
+  }
+}
+
+/// 导入期间收集的一帧正文插图：最终存储 key + 字节。
+class _ImageWrite {
+  const _ImageWrite({required this.key, required this.bytes});
+
+  final String key;
+  final Uint8List bytes;
 }

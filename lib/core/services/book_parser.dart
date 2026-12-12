@@ -6,7 +6,6 @@ import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/chapter.dart';
-import 'comic_parser.dart';
 
 /// 解析失败时抛出，`message` 直接用于界面提示。
 class BookParseException implements Exception {
@@ -28,6 +27,8 @@ class ParsedBook {
     this.coverBytes,
     this.coverExtension = 'png',
     this.isComic = false,
+    this.images = const <Uint8List>[],
+    this.imageExtensions = const <String>[],
   });
 
   final String title;
@@ -37,6 +38,13 @@ class ParsedBook {
 
   /// 是否为漫画（CBX / CBZ 图片包）。为真时章节正文保存的是图片路径。
   final bool isComic;
+
+  /// 正文插图：与章节内容里的 `[IMG:N]` 标记一一对应，N 即这里的下标。
+  /// 入库时由导入服务写到图片存储，并把标记替换成最终 key。
+  final List<Uint8List> images;
+
+  /// 每张插图的后缀（'.png' / '.jpg' / '.webp' / '.gif'）。
+  final List<String> imageExtensions;
 
   /// EPUB 内嵌封面；为空时书架绘制灰色占位封面。
   final Uint8List? coverBytes;
@@ -67,12 +75,8 @@ class BookParser {
   static const Set<String> parseableExtensions = <String>{
     'epub',
     'txt',
-    'md',
-    'markdown',
     'docx',
     'zip',
-    'cbx',
-    'cbz',
   };
 
   // ---------------- 对外入口 ----------------
@@ -89,8 +93,6 @@ class BookParser {
           await _parseEpubBytes(await File(path).readAsBytes(), displayName),
         ];
       case 'txt':
-      case 'md':
-      case 'markdown':
         return <ParsedBook>[
           await _parseTextBytes(
             await File(path).readAsBytes(),
@@ -104,16 +106,9 @@ class BookParser {
         ];
       case 'zip':
         return _parseZipBytes(await File(path).readAsBytes(), displayName);
-      case 'cbx':
-      case 'cbz':
-        return <ParsedBook>[await _parseComicFile(path, displayName)];
       case 'pdf':
         throw BookParseException(
           'PDF 正文解析暂未支持，请先转换为 TXT 或 EPUB 后再导入。',
-        );
-      case 'doc':
-        throw BookParseException(
-          'DOC 为旧版二进制格式，暂无法提取正文，请另存为 DOCX 后再导入。',
         );
       default:
         throw BookParseException('暂不支持 .$extension 格式');
@@ -132,8 +127,6 @@ class BookParser {
           await _parseEpubBytes(bytes, displayName),
         ];
       case 'txt':
-      case 'md':
-      case 'markdown':
         return <ParsedBook>[
           await _parseTextBytes(bytes, displayName, extension),
         ];
@@ -143,45 +136,12 @@ class BookParser {
         ];
       case 'zip':
         return _parseZipBytes(bytes, displayName);
-      case 'cbx':
-      case 'cbz':
-        throw BookParseException(
-          '网页版暂不支持漫画包，请使用 Android 客户端导入 CBX / CBZ。',
-        );
       case 'pdf':
         throw BookParseException(
           'PDF 正文解析暂未支持，请先转换为 TXT 或 EPUB 后再导入。',
         );
-      case 'doc':
-        throw BookParseException(
-          'DOC 为旧版二进制格式，暂无法提取正文，请另存为 DOCX 后再导入。',
-        );
       default:
         throw BookParseException('暂不支持 .$extension 格式');
-    }
-  }
-
-  // ---------------- 漫画（CBX / CBZ） ----------------
-
-  /// 漫画包：解压图片为页，一页一章，正文位置存图片绝对路径。
-  Future<ParsedBook> _parseComicFile(String path, String displayName) async {
-    try {
-      final ParsedComic comic = await ComicParser().parseFile(
-        path,
-        fallbackTitle: p.basenameWithoutExtension(path),
-      );
-      final List<int>? rawCover = comic.coverBytes;
-      return ParsedBook(
-        title: comic.title,
-        author: '佚名',
-        chapters: comic.toChapters(),
-        sourceName: displayName,
-        coverBytes: rawCover == null ? null : Uint8List.fromList(rawCover),
-        coverExtension: comic.coverExtension,
-        isComic: true,
-      );
-    } on ComicParseException catch (error) {
-      throw BookParseException('漫画解析失败：${error.message}');
     }
   }
 
@@ -247,6 +207,8 @@ class BookParser {
 
     // 3. 按 spine 顺序取正文。
     final List<Chapter> chapters = <Chapter>[];
+    final List<Uint8List> images = <Uint8List>[];
+    final List<String> imageExtensions = <String>[];
     for (final RegExpMatch match
         in RegExp(r'<itemref\b[^>]*>', caseSensitive: false)
             .allMatches(opfXml)) {
@@ -259,14 +221,23 @@ class BookParser {
         continue;
       }
 
-      final ArchiveFile? entry =
-          _findEntry(archive, _resolvePath(opfDirectory, item.href));
+      final String chapterPath = _resolvePath(opfDirectory, item.href);
+      final ArchiveFile? entry = _findEntry(archive, chapterPath);
       if (entry == null) {
         continue;
       }
 
       final String html = _decodeText(_entryBytes(entry));
-      final String text = _htmlToText(html);
+      // 插图：<img> 换成 [IMG:N] 标记，图片字节按顺序收集，
+      // 入库时统一写进图片存储，阅读页遇到标记就渲染图片。
+      final String htmlWithImages = _extractEpubImages(
+        html,
+        archive,
+        _directoryOf(chapterPath),
+        images,
+        imageExtensions,
+      );
+      final String text = _htmlToText(htmlWithImages);
       if (text.trim().isEmpty) {
         continue;
       }
@@ -295,6 +266,21 @@ class BookParser {
         coverItem = manifest[coverId];
       }
     }
+    // 还有不少 EPUB 既没有 properties="cover-image"，meta 里写的也不是 id
+    // 而是文件名 / 干脆什么都不写。最后按「manifest 里名字带 cover 的图片」
+    // 兜底，能救回多数「导入后看不到封面」的书。
+    if (coverItem == null) {
+      for (final _ManifestItem item in manifest.values) {
+        final String type = item.mediaType.toLowerCase();
+        if (!type.startsWith('image/')) {
+          continue;
+        }
+        if (item.href.toLowerCase().contains('cover')) {
+          coverItem = item;
+          break;
+        }
+      }
+    }
     if (coverItem != null) {
       final ArchiveFile? coverEntry =
           _findEntry(archive, _resolvePath(opfDirectory, coverItem.href));
@@ -311,6 +297,8 @@ class BookParser {
       sourceName: displayName,
       coverBytes: coverBytes,
       coverExtension: coverExtension,
+      images: images,
+      imageExtensions: imageExtensions,
     );
   }
 
@@ -344,7 +332,7 @@ class BookParser {
     return match?.group(1);
   }
 
-  // ---------------- TXT / Markdown ----------------
+  // ---------------- TXT ----------------
 
   Future<ParsedBook> _parseTextBytes(
     Uint8List bytes,
@@ -355,9 +343,7 @@ class BookParser {
     final String text =
         _stripBom(raw).replaceAll('\r\n', '\n').replaceAll('\r', '\n');
 
-    final List<Chapter> chapters = extension == 'md' || extension == 'markdown'
-        ? _splitMarkdown(text)
-        : _splitPlainChapters(text);
+    final List<Chapter> chapters = _splitPlainChapters(text);
 
     if (chapters.isEmpty) {
       throw BookParseException('没有解析到正文内容');
@@ -409,33 +395,6 @@ class BookParser {
       chapters.add(Chapter.fromText(title, body));
     }
 
-    return chapters;
-  }
-
-  List<Chapter> _splitMarkdown(String text) {
-    final String content = text.trim();
-    if (content.isEmpty) {
-      return <Chapter>[];
-    }
-
-    final List<RegExpMatch> matches =
-        RegExp(r'^#{1,3}[ \t]+(.+)$', multiLine: true)
-            .allMatches(content)
-            .toList();
-    if (matches.length < 2) {
-      return _splitPlainChapters(content);
-    }
-
-    final List<Chapter> chapters = <Chapter>[];
-    for (int index = 0; index < matches.length; index++) {
-      final int end = index + 1 < matches.length
-          ? matches[index + 1].start
-          : content.length;
-      final String rawBody = content.substring(matches[index].end, end);
-      final String title = _stripMarkdown(matches[index].group(1)!).trim();
-      final String body = _stripMarkdown(rawBody).trim();
-      chapters.add(Chapter.fromText(title, body));
-    }
     return chapters;
   }
 
@@ -492,7 +451,65 @@ class BookParser {
       throw BookParseException('DOCX 结构异常：缺少 word/document.xml');
     }
 
+    // 插图：先建 rId → word/media/... 的映射，再把 <w:drawing> / <w:pict>
+    // 整块换成 [IMG:N] 标记（必须在剥掉全部标签之前做，否则图片块
+    // 里的 XML 会被当成文字正文）。
+    final Map<String, String> relationships = <String, String>{};
+    final ArchiveFile? relEntry =
+        _findEntry(archive, 'word/_rels/document.xml.rels');
+    if (relEntry != null) {
+      final String relXml = _decodeText(_entryBytes(relEntry));
+      for (final RegExpMatch match
+          in RegExp(r'<Relationship\b[^>]*>', caseSensitive: false)
+              .allMatches(relXml)) {
+        final String tag = match.group(0)!;
+        final String? id = _attribute(tag, 'Id');
+        final String? target = _attribute(tag, 'Target');
+        if (id != null && target != null) {
+          relationships[id] = target;
+        }
+      }
+    }
+
+    final List<Uint8List> images = <Uint8List>[];
+    final List<String> imageExtensions = <String>[];
     String xml = _decodeText(_entryBytes(document));
+    xml = xml.replaceAllMapped(
+      RegExp(
+        r'<w:drawing\b[\s\S]*?</w:drawing>|<w:pict\b[\s\S]*?</w:pict>',
+        caseSensitive: false,
+      ),
+      (Match match) {
+        final String block = match.group(0)!;
+        final RegExpMatch? embed = RegExp(
+          r'r:embed\s*=\s*"([^"]+)"',
+          caseSensitive: false,
+        ).firstMatch(block);
+        final RegExpMatch? legacy = RegExp(
+          r'r:id\s*=\s*"([^"]+)"',
+          caseSensitive: false,
+        ).firstMatch(block);
+        final String? rid = embed?.group(1) ?? legacy?.group(1);
+        final String? target = rid == null ? null : relationships[rid];
+        if (target == null) {
+          return '';
+        }
+        String relative = target.replaceAll('\\', '/');
+        while (relative.startsWith('/')) {
+          relative = relative.substring(1);
+        }
+        final ArchiveFile? entry = _findEntry(archive,
+            relative.startsWith('word/') ? relative : 'word/$relative');
+        final Uint8List data =
+            entry == null ? Uint8List(0) : _entryBytes(entry);
+        if (data.isEmpty) {
+          return '';
+        }
+        images.add(data);
+        imageExtensions.add(_imageExtensionOf(relative));
+        return '\n[IMG:${images.length - 1}]\n';
+      },
+    );
     xml = xml.replaceAll(RegExp(r'</w:p>'), '\n\n');
     xml = xml.replaceAll(RegExp(r'<w:br\s*/?>'), '\n');
     xml = xml.replaceAll(RegExp(r'<w:tab\s*/?>'), '\t');
@@ -512,6 +529,8 @@ class BookParser {
       author: '佚名',
       chapters: _splitPlainChapters(text),
       sourceName: displayName,
+      images: images,
+      imageExtensions: imageExtensions,
     );
   }
 
@@ -732,18 +751,6 @@ class BookParser {
     return text.isEmpty ? null : text;
   }
 
-  String _stripMarkdown(String text) {
-    String result = text;
-    result = result.replaceAll(RegExp(r'!\[[^\]]*\]\([^)]*\)'), '');
-    result = result.replaceAllMapped(
-      RegExp(r'\[([^\]]*)\]\([^)]*\)'),
-      (Match match) => match.group(1) ?? '',
-    );
-    result = result.replaceAll(RegExp(r'^\s*>\s?', multiLine: true), '');
-    result = result.replaceAll(RegExp(r'[*_`~]{1,3}'), '');
-    return result;
-  }
-
   String _decodeEntities(String text) {
     String result = text;
     const Map<String, String> namedEntities = <String, String>{
@@ -842,6 +849,61 @@ class BookParser {
       segments.add(segment);
     }
     return segments.join('/');
+  }
+
+  /// 把 XHTML 里的 <img> 换成 [IMG:N] 标记并收集字节。
+  /// 图片解析失败（找不到条目 / 空数据）时标记位置直接清空，不阻断正文。
+  String _extractEpubImages(
+    String html,
+    Archive archive,
+    String chapterDirectory,
+    List<Uint8List> images,
+    List<String> imageExtensions,
+  ) {
+    return html.replaceAllMapped(
+      RegExp(r'<img\b[^>]*>', caseSensitive: false),
+      (Match match) {
+        final String tag = match.group(0)!;
+        final String? rawSrc =
+            _attribute(tag, 'src') ?? _attribute(tag, 'href');
+        if (rawSrc == null) {
+          return '';
+        }
+        final String src = _decodeEntities(rawSrc).trim();
+        if (src.isEmpty || src.startsWith('data:')) {
+          return '';
+        }
+        final ArchiveFile? entry = _findEntry(
+          archive,
+          _resolvePath(chapterDirectory, src),
+        );
+        final Uint8List data =
+            entry == null ? Uint8List(0) : _entryBytes(entry);
+        if (data.isEmpty) {
+          return '';
+        }
+        images.add(data);
+        imageExtensions.add(_imageExtensionOf(src));
+        return '\n[IMG:${images.length - 1}]\n';
+      },
+    );
+  }
+
+  /// 按文件名 / media-type 判断图片后缀，非图片一律回退 png。
+  String _imageExtensionOf(String name) {
+    final String lower = name.toLowerCase();
+    if (lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.contains('jpeg')) {
+      return '.jpg';
+    }
+    if (lower.endsWith('.webp') || lower.contains('webp')) {
+      return '.webp';
+    }
+    if (lower.endsWith('.gif') || lower.contains('gif')) {
+      return '.gif';
+    }
+    return '.png';
   }
 
   String _stripBom(String text) {

@@ -42,29 +42,20 @@ class ImportController extends ChangeNotifier {
   final ImportSiteRepository _siteRepository;
   final BookRepository _books;
 
-  /// 导入页支持的全部后缀（含暂不支持解析的 PDF / DOC，解析时会给出提示）。
+  /// 导入页支持的全部后缀（PDF 可扫描但暂不支持解析）。
   static const List<String> formatOptions = <String>[
     'epub',
     'txt',
-    'md',
-    'markdown',
     'docx',
     'zip',
-    'cbx',
-    'cbz',
     'pdf',
-    'doc',
   ];
 
   final Set<String> _formats = <String>{
     'epub',
     'txt',
-    'md',
-    'markdown',
     'docx',
     'zip',
-    'cbx',
-    'cbz',
   };
 
   List<LocalFileEntry> _entries = const <LocalFileEntry>[];
@@ -98,16 +89,12 @@ class ImportController extends ChangeNotifier {
     return list;
   }
 
-  /// 可解析的正文本格式（PDF / DOC 仅能扫描与勾选，解析时会给出提示）。
+  /// 可解析的正文格式（PDF 仅能扫描与勾选，解析时会给出提示）。
   static const Set<String> parseableExtensions = <String>{
     'epub',
     'txt',
-    'md',
-    'markdown',
     'docx',
     'zip',
-    'cbx',
-    'cbz',
   };
 
   bool supportedForParsing(String extension) =>

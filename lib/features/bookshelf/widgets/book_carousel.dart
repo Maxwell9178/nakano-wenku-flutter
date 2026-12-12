@@ -61,7 +61,7 @@ class BookCarouselState extends State<BookCarousel> {
   ///
   /// 之前 52° 时两侧几乎转成一条线，只剩一条窄书脊；收到 38° 后
   /// 左右两本仍然能看清封面主体，三本一起构成一个环。
-  static const double _maxYawDegree = 38;
+  static const double _maxYawDegree = 30;
 
   late final PageController _controller;
 
@@ -102,7 +102,12 @@ class BookCarouselState extends State<BookCarousel> {
     super.didUpdateWidget(oldWidget);
     // 书籍数量变化（导入 / 删除）后重新落到循环中段的合法位置，
     // 避免取模后落到缺书的下标上。
-    if (oldWidget.books.length != widget.books.length &&
+    // 另外：从详情页返回后 controller 会重新选中刚才那本书，此时数量没变
+    // 但目标下标变了，也要把轮播切过去，否则轮播上显示的封面和下面
+    // 信息区的书名对不上、点击还会打开另一本书。
+    final bool countChanged = oldWidget.books.length != widget.books.length;
+    final bool indexChanged = oldWidget.initialIndex != widget.initialIndex;
+    if ((countChanged || indexChanged) &&
         _count > 0 &&
         _controller.hasClients) {
       final int target = _loopEnabled
@@ -331,23 +336,24 @@ class BookCarouselState extends State<BookCarousel> {
     final double turn =
         _smoothStep((1 - distance / 1.2).clamp(0.0, 1.0).toDouble());
 
-    // Y 轴旋转角：随距离增加，侧边书籍最大 38°。
+    // Y 轴旋转角：随距离增加，侧边书籍最大 30°（收窄后侧面不再扭成
+    // 夸张的斜角，视觉更稳）。
     final double yawRatio =
-        _smoothStep((distance / 0.86).clamp(0.0, 1.0).toDouble());
+        _smoothStep((distance / 0.9).clamp(0.0, 1.0).toDouble());
     final double yaw = -offset.sign * _maxYawDegree * math.pi / 180 * yawRatio;
 
-    // 透视缩放：离中心越远整体略小，强化前后层次（幅度收窄，避免缩太小）。
-    final double depthScale = 1 - 0.12 * (distance / 2).clamp(0.0, 1.0);
+    // 透视缩放：离中心越远整体略小，强化前后层次（幅度进一步收窄）。
+    final double depthScale = 1 - 0.085 * (distance / 2).clamp(0.0, 1.0);
 
     // 几何尺寸：正中最大，侧边只轻微收窄，保证三本都能看到封面。
     final double coverHeight =
-        stageHeight * 0.46 * (1 + 0.10 * turn) * depthScale;
+        stageHeight * 0.46 * (1 + 0.07 * turn) * depthScale;
     final double baseWidth = coverHeight * 0.70;
     final double coverWidth = baseWidth * (0.70 + 0.30 * turn);
 
-    // 抬升高度 = 书高的 60%，并在斜上方 45° 方向偏移。
+    // 抬升高度 = 书高的 60%，斜上方偏移量减半，避免侧边书飘得太开。
     final double lift = coverHeight * 0.60 * liftRatio;
-    final double diagonal = lift * 0.707 * turn * -1;
+    final double diagonal = lift * 0.5 * turn * -1;
 
     final Matrix4 transform = Matrix4.identity()
       ..setEntry(3, 2, 0.0015)

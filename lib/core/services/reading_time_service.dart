@@ -9,7 +9,8 @@ import 'tag_weight_repository.dart';
 /// 单本书阅读时长累计服务（第 2 轮新增）。
 ///
 /// 阅读页进入时 [start]，退到后台 / 退出阅读页时 [flush]，
-/// 时长累加到 [Book.totalReadMs] 并落盘；每次落盘后顺带重算雷达图权重。
+/// 阅读过程中每 30 秒用 [checkpoint] 落一次，时长累加到
+/// [Book.totalReadMs] 并写盘；每次写盘后顺带重算雷达图权重。
 /// 只在本地记录，不上传任何数据。
 class ReadingTimeService extends ChangeNotifier {
   ReadingTimeService({
@@ -23,7 +24,6 @@ class ReadingTimeService extends ChangeNotifier {
 
   int? _activeBookNumber;
   DateTime? _startedAt;
-  bool _flushing = false;
 
   /// 当前正在计时的书（null 表示未计时）。
   int? get activeBookNumber => _activeBookNumber;
@@ -38,6 +38,26 @@ class ReadingTimeService extends ChangeNotifier {
     _startedAt = DateTime.now();
   }
 
+  /// 把当前这一段时长写进记录，但**保持计时不中断**。
+  ///
+  /// 阅读页每 30 秒调用一次：排行榜 / 雷达图不用等退出阅读页才刷新，
+  /// 也不再依赖「退出流程是否跑完」才能攒到时长。
+  Future<void> checkpoint() async {
+    final int? bookNumber = _activeBookNumber;
+    final DateTime? startedAt = _startedAt;
+    if (bookNumber == null || startedAt == null) {
+      return;
+    }
+    final DateTime now = DateTime.now();
+    final int elapsedMs = now.difference(startedAt).inMilliseconds;
+    // 先把起点推到现在，再写盘：写盘期间继续计时也不会丢时间。
+    _startedAt = now;
+    if (elapsedMs <= 0) {
+      return;
+    }
+    await _addElapsed(bookNumber, elapsedMs);
+  }
+
   /// 结束计时并把这一段时间写入书籍记录。
   Future<void> flush() async {
     final int? bookNumber = _activeBookNumber;
@@ -45,33 +65,36 @@ class ReadingTimeService extends ChangeNotifier {
     _activeBookNumber = null;
     _startedAt = null;
 
-    if (bookNumber == null || startedAt == null || _flushing) {
+    if (bookNumber == null || startedAt == null) {
       return;
     }
-
     final int elapsedMs = DateTime.now().difference(startedAt).inMilliseconds;
     if (elapsedMs <= 0) {
       return;
     }
+    await _addElapsed(bookNumber, elapsedMs);
+  }
 
-    _flushing = true;
+  /// 把 [elapsedMs] 累加到指定书籍，并刷新雷达图权重。
+  ///
+  /// 走 [BookRepository.update]：读取「此刻磁盘上的最新记录」再加时长，
+  /// 因此不会把阅读页同时写入的进度覆盖掉，也不会被进度的写入覆盖掉。
+  Future<void> _addElapsed(int bookNumber, int elapsedMs) async {
     try {
-      final List<Book> books = _books.loadAll();
-      final int index = books.indexWhere((Book b) => b.number == bookNumber);
-      if (index < 0) {
+      final Book? updated = await _books.update(
+        bookNumber,
+        (Book current) =>
+            current.copyWith(totalReadMs: current.totalReadMs + elapsedMs),
+      );
+      if (updated == null) {
         return;
       }
-      final Book book = books[index];
-      books[index] = book.copyWith(totalReadMs: book.totalReadMs + elapsedMs);
-      await _books.saveAll(books);
-      await _tagWeights.recompute(books);
+      await _tagWeights.recompute(_books.loadAll());
       // 时长与标签权重都变了，通知排行榜 / 雷达图立刻刷新。
       notifyListeners();
     } catch (error) {
       // 计时是附加能力，失败不影响阅读体验。
       debugPrint('[NakanoWenku][reading-time] flush failed: $error');
-    } finally {
-      _flushing = false;
     }
   }
 }

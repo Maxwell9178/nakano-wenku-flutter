@@ -403,7 +403,11 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   String _readTimeLabel(Book book) {
-    final int minutes = (book.totalReadMs / 60000).ceil();
+    if (book.totalReadMs < 60000) {
+      final int seconds = (book.totalReadMs / 1000).round().clamp(1, 59);
+      return '$seconds 秒';
+    }
+    final int minutes = book.totalReadMs ~/ 60000;
     if (minutes < 60) {
       return '$minutes 分钟';
     }

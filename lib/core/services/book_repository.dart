@@ -51,6 +51,41 @@ class BookRepository {
     await _storage.setString(StorageKeys.books, jsonEncode(payload));
   }
 
+  /// 串行化所有「读 → 改 → 写」操作。
+  ///
+  /// 阅读时长、阅读进度、详情页编辑之前各自把整张书表读出来再写回去，
+  /// 两个协程交错执行时会互相覆盖（表现为「读了 2 分钟只记 12 秒」
+  /// 「进度被写回旧值」）。这里用一条 Future 链把写操作排队。
+  static Future<void> _queue = Future<void>.value();
+
+  Future<T> _serialized<T>(Future<T> Function() action) {
+    final Future<T> result = _queue.then((_) => action());
+    _queue = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  /// 只改指定书，其它书原样保留；书不存在时返回 null。
+  ///
+  /// [mutate] 拿到的是**刚刚从存储读出**的最新记录，因此不会覆盖
+  /// 其它页面同时写入的字段。
+  Future<Book?> update(
+    int number,
+    Book Function(Book current) mutate, {
+    bool notifyTagWeights = false,
+  }) {
+    return _serialized<Book?>(() async {
+      final List<Book> books = loadAll();
+      final int index = books.indexWhere((Book b) => b.number == number);
+      if (index < 0) {
+        return null;
+      }
+      final Book updated = mutate(books[index]);
+      books[index] = updated;
+      await saveAll(books);
+      return updated;
+    });
+  }
+
   /// 分配下一个可用编号（0001 → 9999）。
   ///
   /// 规则：从 0001 开始找**最小的空号**。

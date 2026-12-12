@@ -61,7 +61,15 @@ class ChapterRepository {
   }
 
   /// 删除一本书的全部章节（移除书籍时调用）。
+  /// 同时回收该书章节里引用的全部插图，避免删除书籍后图片孤儿堆积。
   Future<void> delete(int bookNumber) async {
+    final List<Chapter> chapters = await load(bookNumber);
+    for (final Chapter chapter in chapters) {
+      for (final RegExpMatch match
+          in RegExp(r'\[IMG:([^\]]+)\]').allMatches(chapter.content)) {
+        await PlatformStore.deleteKey(match.group(1)!);
+      }
+    }
     await PlatformStore.deleteKey(_chapterKey(bookNumber));
   }
 
@@ -71,6 +79,17 @@ class ChapterRepository {
       return;
     }
     await PlatformStore.moveKey(_chapterKey(fromNumber), _chapterKey(toNumber));
+  }
+
+  // ---------------- 正文插图 ----------------
+
+  /// 读取正文插图字节（key 形如 `images/...`，由导入服务落盘）。
+  Future<Uint8List?> imageBytes(String key) async {
+    try {
+      return await PlatformStore.readBytes(PlatformStore.tokenFor(key));
+    } catch (_) {
+      return null;
+    }
   }
 
   // ---------------- 封面 ----------------

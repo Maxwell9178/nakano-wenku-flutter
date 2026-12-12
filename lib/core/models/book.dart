@@ -88,7 +88,13 @@ class Book {
     if (totalReadMs <= 0) {
       return '未开始阅读';
     }
-    final int totalMinutes = totalReadMs < 60000 ? 1 : totalReadMs ~/ 60000;
+    if (totalReadMs < 60000) {
+      // 不足一分钟就按秒显示：之前一律显示「1 分钟」，
+      // 看起来像所有书都只读了一分钟。
+      final int seconds = (totalReadMs / 1000).round().clamp(1, 59);
+      return '$seconds 秒';
+    }
+    final int totalMinutes = totalReadMs ~/ 60000;
     if (totalMinutes < 60) {
       return '$totalMinutes 分钟';
     }

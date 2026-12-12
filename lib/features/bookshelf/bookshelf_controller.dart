@@ -102,6 +102,14 @@ class BookshelfController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 按书籍编号选中居中书籍（找不到时保持现状）。
+  void selectBook(int number) {
+    final int index = _books.indexWhere((Book book) => book.number == number);
+    if (index >= 0) {
+      selectIndex(index);
+    }
+  }
+
   /// 切换列表筛选标签；传 null 表示「全部」。
   void selectTag(String? tag) {
     if (_activeTag == tag) {

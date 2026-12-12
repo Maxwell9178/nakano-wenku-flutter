@@ -28,6 +28,7 @@ import 'pages/changelog_page.dart';
 import 'pages/check_in_page.dart';
 import '../../core/services/reading_time_service.dart';
 import 'profile_controller.dart';
+import 'widgets/reading_time_chart.dart';
 import 'widgets/tag_radar_chart.dart';
 
 /// 「我的」页面。
@@ -241,6 +242,15 @@ class _ProfilePageState extends State<ProfilePage> {
                         ),
                         const SizedBox(height: 16),
                         _buildReadingEntries(brightness, controller),
+                        const SizedBox(height: 30),
+                        const SectionHeader(
+                          title: '阅读时长',
+                          english: 'READING TIME',
+                        ),
+                        const SizedBox(height: 16),
+                        ReadingTimeChart(
+                          dailySeconds: controller.stats.dailySeconds,
+                        ),
                         const SizedBox(height: 30),
                         const SectionHeader(
                           title: '阅读偏好',

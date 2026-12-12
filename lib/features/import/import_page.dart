@@ -390,12 +390,8 @@ class _ImportPageState extends State<ImportPage> {
 
   String _formatLabel(String extension) {
     switch (extension) {
-      case 'markdown':
-        return 'Markdown';
       case 'docx':
         return 'DOCX';
-      case 'doc':
-        return 'DOC';
       default:
         return extension.toUpperCase();
     }

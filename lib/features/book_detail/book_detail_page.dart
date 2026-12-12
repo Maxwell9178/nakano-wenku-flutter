@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -34,7 +33,6 @@ import '../reader/reader_arguments.dart';
 import 'book_detail_controller.dart';
 import 'pages/chapter_order_page.dart';
 import 'widgets/book_share_card.dart';
-import '../../core/platform/platform_image.dart';
 
 /// 书籍详情页：封面 / 元信息 / 章节目录 / 标签管理 / 元数据编辑。
 ///

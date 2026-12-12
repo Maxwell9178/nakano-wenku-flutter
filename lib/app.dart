@@ -170,11 +170,12 @@ class _UpdateBootstrapState extends State<_UpdateBootstrap> {
     if (seen == AppConstants.versionCode) {
       return;
     }
-    await storage.setInt(
-      StorageKeys.lastSeenVersionCode,
-      AppConstants.versionCode,
-    );
     if (seen == 0) {
+      // 首次安装：只写基线，不弹卡片。
+      await storage.setInt(
+        StorageKeys.lastSeenVersionCode,
+        AppConstants.versionCode,
+      );
       return;
     }
     final BuildContext? dialogContext =
@@ -182,7 +183,13 @@ class _UpdateBootstrapState extends State<_UpdateBootstrap> {
     if (dialogContext == null || !dialogContext.mounted) {
       return;
     }
+    // 看完（点掉「知道啦！」）才记录版本号：中途被杀掉的话，
+    // 下次启动还会再弹，不会「只见一眼就永远消失」。
     await showChangelogDialog(dialogContext);
+    await storage.setInt(
+      StorageKeys.lastSeenVersionCode,
+      AppConstants.versionCode,
+    );
   }
 
   Future<void> _scheduleCheck() async {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -35,6 +36,11 @@ class ReaderController extends ChangeNotifier {
 
   final BookRepository _books;
   final ChapterRepository _chapterRepository;
+
+  /// 读取正文插图的字节（导入时把 EPUB/DOCX 里的图片落到了图片存储，
+  /// 章节内容里只留 `[IMG:key]` 标记）。
+  Future<Uint8List?> imageBytes(String key) =>
+      _chapterRepository.imageBytes(key);
   final ReadingPreferencesRepository _preferencesRepository;
   final QuoteRepository _quoteRepository;
   final ReadingPositionRepository _positions;
@@ -242,7 +248,8 @@ class ReaderController extends ChangeNotifier {
     }
     _currentChapter = next;
     notifyListeners();
-    _schedulePersist();
+    // 这里刻意不落盘：仅仅翻到别的章节看一眼，不应该改动「上次读到」。
+    // 只有累计读满 1 分钟、由 commitProgress 写入时才更新书籍记录。
   }
 
   void nextChapter() => setCurrentChapter(_currentChapter + 1);
@@ -335,22 +342,20 @@ class ReaderController extends ChangeNotifier {
     );
 
     try {
-      final List<Book> all = _books.loadAll();
-      final List<Book> next = <Book>[];
-      bool replaced = false;
-      for (final Book item in all) {
-        if (item.number == _book.number) {
-          next.add(_book);
-          replaced = true;
-        } else {
-          next.add(item);
-        }
+      // 走 BookRepository.update：以磁盘上「此刻」的记录为基准，只覆盖
+      // 阅读相关的四个字段。这样既不会把阅读计时刚写进去的 totalReadMs
+      // 覆盖回旧值，也不会覆盖详情页同时改的书名 / 标签。
+      final Book? merged = await _books.update(_book.number, (Book current) {
+        return current.copyWith(
+          progress: _progress,
+          lastChapterTitle: title,
+          lastReadAt: DateTime.now(),
+          isFinished: _book.isFinished || current.isFinished,
+        );
+      });
+      if (merged != null) {
+        _book = merged;
       }
-      if (!replaced) {
-        next.add(_book);
-      }
-      next.sort((Book a, Book b) => a.number.compareTo(b.number));
-      await _books.saveAll(next);
     } catch (_) {
       // 写盘失败不打断阅读，下次滚动会再试一次。
     }

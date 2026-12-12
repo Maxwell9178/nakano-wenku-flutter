@@ -278,6 +278,9 @@ class _BookshelfPageState extends State<BookshelfPage> {
       return;
     }
     _controller?.load();
+    // 重新选中刚才看的那本：详情页里改名、换封面可能改变排序，只按
+    // 「最近阅读」定位会停在别的书上，导致轮播封面与信息区书名对不上。
+    _controller?.selectBook(book.number);
   }
 
   Future<void> _openImport() async {

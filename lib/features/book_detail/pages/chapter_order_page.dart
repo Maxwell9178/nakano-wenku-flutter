@@ -11,7 +11,6 @@ import '../../../core/utils/feedback.dart';
 import '../../../core/widgets/ghost_button.dart';
 import '../../../core/widgets/grid_background.dart';
 import '../../../core/widgets/pressable_scale.dart';
-import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/thin_divider.dart';
 
 /// 调整一本书的章节顺序。
