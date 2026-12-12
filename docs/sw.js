@@ -1,7 +1,7 @@
 /* NakanoWenku 站点 Service Worker
    作用：把外壳资源缓存下来，让「添加到主屏幕」后的页面断网也能打开。
    策略：导航请求走 network-first（保证能拿到新版本），静态资源走 cache-first。 */
-const VERSION = "nw-site-v1";
+const VERSION = "nw-site-v2";
 const SHELL = [
   "./",
   "./index.html",

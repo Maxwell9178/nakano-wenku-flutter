@@ -43,7 +43,11 @@ class _BookshelfPageState extends State<BookshelfPage> {
       GlobalKey<BookCarouselState>();
 
   /// 书架在一轮里的位置（0~1），跟随滑动实时更新。
-  double _shelfFraction = 0;
+  ///
+  /// 用 [ValueNotifier] 而不是 setState：轮播滑动时这个值每帧都在变，
+  /// 走 setState 会把整页（轮播 + 信息区 + 全部藏书列表）逐帧重建，
+  /// 书多了以后就是明显的掉帧。现在只有底部滑动条自己监听重绘。
+  final ValueNotifier<double> _shelfFraction = ValueNotifier<double>(0);
 
   @override
   void didChangeDependencies() {
@@ -55,6 +59,7 @@ class _BookshelfPageState extends State<BookshelfPage> {
   @override
   void dispose() {
     _controller?.dispose();
+    _shelfFraction.dispose();
     super.dispose();
   }
 
@@ -110,10 +115,10 @@ class _BookshelfPageState extends State<BookshelfPage> {
           onCenterChanged: controller.selectIndex,
           onBookTap: _openDetail,
           onFractionChanged: (double value) {
-            if ((value - _shelfFraction).abs() < 0.001) {
+            if ((value - _shelfFraction.value).abs() < 0.001) {
               return;
             }
-            setState(() => _shelfFraction = value);
+            _shelfFraction.value = value;
           },
         ),
         const SizedBox(height: 6),
@@ -123,12 +128,12 @@ class _BookshelfPageState extends State<BookshelfPage> {
           child: ShelfScrubber(
             fraction: _shelfFraction,
             onScrub: (double value) {
-              setState(() => _shelfFraction = value);
+              // 拖动时书架立刻跟手，滑动条自己也是唯一需要重绘的部件。
               _carouselKey.currentState?.seekToFraction(value);
             },
             onWrap: () {
               _carouselKey.currentState?.wrapToStart();
-              setState(() => _shelfFraction = 0);
+              _shelfFraction.value = 0;
             },
           ),
         ),

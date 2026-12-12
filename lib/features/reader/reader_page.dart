@@ -105,6 +105,39 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   /// 避免每段文字各自 watch 造成整章重建。
   String? _fontFamily;
 
+  /// 章节分段缓存：`_paragraphsOf` 每次都要对整章正文跑一遍正则 + 拼缓冲，
+  /// 一章几千字还好，但滚动时控制器一 notify 就会重建整段列表，
+  /// 几十章来回切就是「滚一下卡三下」的元凶。这里按章节号缓存结果。
+  final Map<int, _ParagraphEntry> _paragraphCache = <int, _ParagraphEntry>{};
+
+  /// 章节整块 Widget 缓存。
+  ///
+  /// 控制器 notify（换章、进度的内存更新）会让整个页面重建；如果每章都
+  /// 重新 new 一遍 Column + 几十个 Text，一帧就是几百个 Widget。
+  /// 复用**同一个 Widget 实例**时 Flutter 的 `Element.updateChild` 会直接
+  /// 短路（`identical` 检查），连布局都不会重做，滚动就顺了。
+  final Map<int, _ChunkEntry> _chunkCache = <int, _ChunkEntry>{};
+  String _chunkStampValue = '';
+
+  /// 当前视口附近的章节游标。
+  ///
+  /// 之前每次探测都从第 0 章扫到最后一章，一本书 300 章就是 300 次
+  /// GlobalKey 查找 / localToGlobal；滚动时节流间隔一到就要扫三遍。
+  /// 改成「从上次的位置往两边走」，正常阅读每帧只量 1~2 章。
+  int _chapterCursor = 0;
+
+  /// 首次定位是否已完成。没完成前用一层底色盖住正文：
+  /// 续读要先按全书比例粗跳、再等目标章挂载后精确落位，
+  /// 中间那几帧如果露出来，用户看到的就是「抽搐好几下」。
+  bool _positioned = false;
+  Timer? _positionTimer;
+
+  /// 底部那条进度细线的数值（0~1）。
+  ///
+  /// 单独用 [ValueNotifier] 驱动：滚动时每帧都在变，走 controller 的
+  /// notifyListeners 会把整页正文重建一遍，只为一个 2px 的线不划算。
+  final ValueNotifier<double> _progressLine = ValueNotifier<double>(0);
+
   /// 章节名同步的最小间隔：滚动很快时不必每帧都去量 RenderBox。
   static const Duration _chapterSyncInterval = Duration(milliseconds: 120);
   DateTime _lastChapterSync = DateTime.fromMillisecondsSinceEpoch(0);
@@ -185,6 +218,15 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _switchDwell(controller.currentChapter);
     setState(() => _loaded = true);
     WidgetsBinding.instance.addPostFrameCallback((_) => _restorePosition());
+    // 兜底：定位链路万一卡住（章节迟迟没挂载 / 排版超长），
+    // 最多盖 1.5 秒就把正文放出来，不能让用户对着挡板干等。
+    _positionTimer?.cancel();
+    _positionTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (!mounted || _positioned) {
+        return;
+      }
+      setState(() => _positioned = true);
+    });
     _startReadingClock();
   }
 
@@ -222,7 +264,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   ///
   /// 量不出来（章节还没布局 / 正在跳转）时返回 null，调用方退回最近一次
   /// 成功测量的位置，避免把「章首」当成测量结果写进去。
-  ReadingAnchor? _measureAnchor() {
+  ReadingAnchor? _measureAnchor({double probeRatio = 0}) {
     final ReaderController? controller = _controller;
     if (controller == null || controller.chapterCount <= 0) {
       return null;
@@ -246,37 +288,78 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (area == null || !_scroll.hasClients) {
       return null;
     }
-    // 章节自己按几何位置找：视口顶部(0)落在哪一章，就是哪一章。
+    // 章节自己按几何位置找：探测线落在哪一章，就是哪一章。
     // 不再依赖 controller.currentChapter —— 它经常滞后，之前把
     // 「计时」和「锚点」都挂到了错误的章节上。
     final int total = controller.chapterCount;
-    int chapter = -1;
-    double? chapterTop;
-    for (int i = 0; i < total; i++) {
-      final double? top = _chapterTop(i, area);
-      if (top == null) {
-        continue;
-      }
-      if (top <= 0) {
-        chapter = i;
-        chapterTop = top;
-      } else {
-        // 章节自上而下排列：第一个「起点还在视口下方」的章之后都在界外。
-        break;
-      }
-    }
+    final int chapter = _probeChapter(area, area.size.height * probeRatio);
     if (chapter < 0) {
+      return null;
+    }
+    _chapterCursor = chapter;
+    final double? chapterTop = _chapterTop(chapter, area);
+    if (chapterTop == null) {
       return null;
     }
     final double? next = chapter + 1 < total
         ? _chapterTop(chapter + 1, area)
         : _chapterEndBottom(chapter, area);
-    final double height = (next == null || next - chapterTop! <= 1)
+    final double height = (next == null || next - chapterTop <= 1)
         ? area.size.height
         : next - chapterTop;
-    final double ratio = (-chapterTop! / height).clamp(0.0, 1.0).toDouble();
+    final double ratio =
+        ((area.size.height * probeRatio - chapterTop) / height)
+            .clamp(0.0, 1.0)
+            .toDouble();
     final int words = controller.chapterWords(chapter);
     return ReadingAnchor(chapter: chapter, chars: (ratio * words).round());
+  }
+
+  /// 找出「探测线（视口顶部往下 probe 像素）所在的那一章」。
+  ///
+  /// 从 [_chapterCursor] 出发向两边走，正常滚动只量 1~2 个 RenderBox。
+  /// 游标失效（章节未挂载，例如一次甩出去几十章）时先按滚动比例猜一个
+  /// 起点再走，仍然只做局部测量，不会退化成全量扫描。
+  int _probeChapter(RenderBox area, double probe) {
+    final ReaderController? controller = _controller;
+    if (controller == null) {
+      return -1;
+    }
+    final int total = controller.chapterCount;
+    if (total <= 0) {
+      return -1;
+    }
+    int cursor = _chapterCursor.clamp(0, total - 1);
+    if (_chapterTop(cursor, area) == null) {
+      final ScrollPosition position = _scroll.position;
+      final double fraction = position.maxScrollExtent <= 0
+          ? 0
+          : (position.pixels / position.maxScrollExtent)
+              .clamp(0.0, 1.0)
+              .toDouble();
+      cursor = (fraction * (total - 1)).round().clamp(0, total - 1);
+    }
+    // 往上收敛：跳过所有「还没到探测线」的章。
+    int index = cursor;
+    double? top = _chapterTop(index, area);
+    int guard = 0;
+    while ((top == null || top > probe) && index > 0 && guard++ < 400) {
+      index--;
+      top = _chapterTop(index, area);
+    }
+    if (top == null) {
+      return -1;
+    }
+    // 再往下推进到「探测线之上最后一个章」，一次甩出去几十章也能跟上。
+    guard = 0;
+    while (index + 1 < total && guard++ < 400) {
+      final double? below = _chapterTop(index + 1, area);
+      if (below == null || below > probe) {
+        break;
+      }
+      index++;
+    }
+    return index;
   }
 
   /// 滚动 / 翻页后把当前位置记在内存里（不写盘，开销可以忽略）。
@@ -284,18 +367,19 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   /// 只要这一章已经读满 1 分钟，就每 4 秒把锚点落一次盘：这样即使
   /// 退出时 RenderBox 已经销毁、测量失败，磁盘上也already 存着
   /// 最近一次准确的「第几章 + 第几个字」。
-  void _rememberAnchor() {
-    final ReadingAnchor? anchor = _measureAnchor();
-    if (anchor == null) {
+  void _rememberAnchor({ReadingAnchor? anchor, double probeRatio = 0}) {
+    final ReadingAnchor? measured =
+        anchor ?? _measureAnchor(probeRatio: probeRatio);
+    if (measured == null) {
       return;
     }
-    _lastAnchor = anchor;
+    _lastAnchor = measured;
     // 停留计时跟着「实际看到的那一章」走：之前只跟着顶部章节名走，
     // 滚动后章节名识别失败时计时仍挂在第 1 章上，于是「读了一分钟
     // 却永远只记第 1 章」。
-    _switchDwell(anchor.chapter);
+    _switchDwell(measured.chapter);
     final DateTime now = DateTime.now();
-    if (!_dwellMet(anchor.chapter)) {
+    if (!_dwellMet(measured.chapter)) {
       return;
     }
     if (now.difference(_lastCommitAt) < const Duration(seconds: 4)) {
@@ -401,10 +485,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _readingTime?.flush();
     _timeFlushTimer?.cancel();
     _anchorTimer?.cancel();
+    _positionTimer?.cancel();
     _hintTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _scroll.removeListener(_handleScroll);
     _scroll.dispose();
+    _progressLine.dispose();
     _pages?.dispose();
     _controller?.dispose();
     super.dispose();
@@ -437,6 +523,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (_explicitEntry) {
       final int chapter = widget.chapterIndex;
       if (chapter < 0 || chapter >= controller.chapterCount) {
+        _markPositioned();
         return;
       }
       if (controller.preferences.pageMode == ReaderPageMode.horizontal) {
@@ -444,6 +531,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       } else {
         _jumpToChapter(chapter, animate: false);
       }
+      _markPositioned();
       return;
     }
     final ReadingAnchor? anchor =
@@ -467,19 +555,41 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         : controller.currentChapter.clamp(0, controller.chapterCount - 1);
     if (controller.preferences.pageMode == ReaderPageMode.horizontal) {
       _syncPageToChapter(chapter);
+      _markPositioned();
       return;
     }
     _jumpToChapter(chapter, animate: false);
     final double ratio = controller.chapterPosition(chapter) ?? 0;
     if (ratio > 0.01) {
+      // 章内偏移在下一帧才落位，撤板留给 _restoreChapterOffset 做，
+      // 否则会先露出章首再跳到中间（那一下就是「乱飞」）。
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _restoreChapterOffset(chapter, ratio);
       });
+    } else {
+      _markPositioned();
     }
   }
 
   /// 还原时最多等多少帧：长书跳到很远的章节要等列表把它构建出来。
   static const int _maxRestoreAttempts = 40;
+
+  /// 定位完成 → 撤掉正文挡板。
+  ///
+  /// 用 postFrame 而不是立刻 setState：粗跳 → 精确落位之间要等一两帧，
+  /// 提前撤板就会让用户看见那几次位移（「抽搐好多下」就是这么来的）。
+  void _markPositioned() {
+    _positionTimer?.cancel();
+    if (_positioned) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _positioned) {
+        return;
+      }
+      setState(() => _positioned = true);
+    });
+  }
 
   /// 按锚点还原滚动位置。
   ///
@@ -493,22 +603,34 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     required int attempts,
     double? ratio,
   }) {
-    if (!mounted || attempts <= 0) {
+    if (!mounted) {
       return;
     }
     final ReaderController? controller = _controller;
     if (controller == null || controller.chapterCount <= 0) {
+      _markPositioned();
       return;
     }
     final int chapter = anchor.chapter.clamp(0, controller.chapterCount - 1);
     if (controller.preferences.pageMode == ReaderPageMode.horizontal) {
       if (_slices.isEmpty) {
+        if (attempts <= 0) {
+          _markPositioned();
+          return;
+        }
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => _restoreAnchor(anchor, attempts: attempts - 1, ratio: ratio),
         );
         return;
       }
       _syncPageToAnchor(chapter, anchor.chars);
+      _markPositioned();
+      return;
+    }
+    // 收敛超时：接受当前粗跳结果，撤掉挡板，不再继续微调。
+    if (attempts <= 0) {
+      controller.setCurrentChapter(chapter);
+      _markPositioned();
       return;
     }
     if (!_scroll.hasClients || _scroll.position.maxScrollExtent <= 0) {
@@ -547,6 +669,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           .toDouble();
       position.jumpTo(target);
       controller.setCurrentChapter(chapter);
+      _chapterCursor = chapter;
+      _markPositioned();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           _syncReadingPosition();
@@ -575,11 +699,13 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             .toDouble();
     final double contentHeight =
         position.maxScrollExtent + position.viewportDimension;
-    position.jumpTo(
-      (fraction * contentHeight)
-          .clamp(0.0, position.maxScrollExtent)
-          .toDouble(),
-    );
+    final double coarse =
+        (fraction * contentHeight).clamp(0.0, position.maxScrollExtent).toDouble();
+    // 只有明显偏离才跳：粗跳每一帧都落一次同样的值会让画面来回抖，
+    // 那几次抖动正是用户说的「抽搐好多下」。误差在 8px 内视为已到位。
+    if ((position.pixels - coarse).abs() > 8) {
+      position.jumpTo(coarse);
+    }
     controller.setCurrentChapter(chapter);
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _restoreAnchor(anchor, attempts: attempts - 1, ratio: ratio),
@@ -647,6 +773,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         .clamp(0.0, position.maxScrollExtent)
         .toDouble();
     _scroll.jumpTo(target);
+    _chapterCursor = chapter;
+    _markPositioned();
   }
 
   /// 滚动时更新进度。
@@ -660,6 +788,13 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (controller == null || !_scroll.hasClients) {
       return;
     }
+
+    // 底部进度线先跟着滚动偏移走：这一步只写一个 ValueNotifier，
+    // 不需要等 RenderBox 测量，也不触发整页重建。
+    final double maxExtent = _scroll.position.maxScrollExtent;
+    _progressLine.value = maxExtent <= 0
+        ? 1
+        : (_scroll.position.pixels / maxExtent).clamp(0.0, 1.0).toDouble();
 
     // 章节名同步、章节末提示要读 RenderBox，节流到 ~120ms。
     if (_positionSyncQueued) {
@@ -675,7 +810,6 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       if (!mounted) {
         return;
       }
-      _rememberAnchor();
       _syncReadingPosition();
       _detectChapterEnding();
     });
@@ -688,24 +822,14 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (controller == null || area == null) {
       return;
     }
+    // 只量一次：探测线取视口 28% 处（人眼实际在看的行），
+    // 拿到的锚点同时喂给章节名和锚点记忆，不再各扫一遍。
     final double probe = area.size.height * 0.28;
-    final int total = controller.chapterCount;
-
-    // 扫全部章节而不是 ±2：快速滑动一下甩出十几章时，±2 窗口永远
-    // 找不到当前位置，章节名就一直停在旧章（「显示章节和内容对不上」）。
-    // 开销只有 GlobalKey 查找 + 已挂载章节的 localToGlobal，与书长无关。
-    int candidate = controller.currentChapter;
-    for (int i = 0; i < total; i++) {
-      final double? top = _chapterTop(i, area);
-      if (top == null) {
-        continue;
-      }
-      if (top <= probe) {
-        candidate = i;
-      } else {
-        break; // 章节自上而下排列，第一个在探测线以下的章之后都在界外。
-      }
+    final ReadingAnchor? anchor = _measureAnchor(probeRatio: 0.28);
+    if (anchor == null) {
+      return;
     }
+    final int candidate = anchor.chapter;
     if (candidate != controller.currentChapter) {
       // 换章瞬间：先用「离开前最后一次测量」结算上一章（没读满 1 分钟
       // 不会写盘），再切计时并把当前章节换成新的。
@@ -713,12 +837,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       _switchDwell(candidate);
       controller.setCurrentChapter(candidate);
       _lastAnchor = null;
-    } else {
-      _switchDwell(candidate);
     }
     // 位置只在内存里更新；写盘发生在「本章累计读满 1 分钟」后的
     // 换章 / 切后台 / 退出，避免翻到末尾看两眼就把进度带跑。
-    _rememberAnchor();
+    _rememberAnchor(anchor: anchor, probeRatio: probe / area.size.height);
   }
 
   void _detectChapterEnding() {
@@ -801,6 +923,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         ? _chapterKeys[target].currentContext
         : null;
     if (context != null) {
+      _chapterCursor = target;
       Scrollable.ensureVisible(
         context,
         alignment: 0,
@@ -829,7 +952,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (animate) {
       _scroll.animateTo(targetPixel,
           duration: _turnDuration, curve: Curves.easeOutCubic);
-    } else {
+    } else if ((position.pixels - targetPixel).abs() > 8) {
       _scroll.jumpTo(targetPixel);
     }
     WidgetsBinding.instance.addPostFrameCallback(
@@ -890,7 +1013,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     for (int i = 0; i <= index; i++) {
       walked += _slices[i].text.length;
     }
-    controller.previewProgress(walked / controller.totalWords);
+    final double ratio =
+        (walked / controller.totalWords).clamp(0.0, 1.0).toDouble();
+    controller.previewProgress(ratio);
+    _progressLine.value = ratio;
     _rememberAnchor();
   }
 
@@ -1357,6 +1483,24 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     return paragraphs;
   }
 
+  /// 带缓存的分段：同一章的正文只切一次。
+  ///
+  /// `_paragraphsOf` 要对整章跑正则再拼 StringBuffer，一章几千字，
+  /// 滚动时一 notify 就重跑一遍，几十章来回切就直接掉帧。
+  /// 章节对象是列表里的同一实例，`identical` 就能判断「内容没换」。
+  List<String> _paragraphsCached(int index, Chapter chapter) {
+    final _ParagraphEntry? cached = _paragraphCache[index];
+    if (cached != null && identical(cached.chapter, chapter)) {
+      return cached.paragraphs;
+    }
+    if (_paragraphCache.length >= 64) {
+      _paragraphCache.remove(_paragraphCache.keys.first);
+    }
+    final List<String> paragraphs = _paragraphsOf(chapter);
+    _paragraphCache[index] = _ParagraphEntry(chapter, paragraphs);
+    return paragraphs;
+  }
+
   void _ensureSlices(ReaderController controller, Size size) {
     final ReadingPreferences prefs = controller.preferences;
     final String signature = <Object>[
@@ -1592,12 +1736,72 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         addRepaintBoundaries: false,
         cacheExtent: 600,
         itemBuilder: (BuildContext context, int index) {
-          return RepaintBoundary(
-            child: _buildChapterChunk(controller, index, textColor, subColor),
-          );
+          return _chapterChunkCached(controller, index, textColor, subColor);
         },
       ),
     );
+  }
+
+  /// 会改变章节外观的所有因素。任一项变了就整片缓存作废。
+  String _chunkStamp(
+    ReaderController controller,
+    Color textColor,
+    Color subColor,
+    Brightness brightness,
+  ) {
+    final ReadingPreferences prefs = controller.preferences;
+    return <Object>[
+      _fontFamily ?? '',
+      textColor.value,
+      subColor.value,
+      prefs.fontSize,
+      prefs.lineHeight,
+      prefs.paragraphSpacing,
+      controller.backgroundId,
+      controller.chapters.length,
+      controller.isFinished,
+      brightness.index,
+    ].join('|');
+  }
+
+  /// 带缓存的章节整块。
+  ///
+  /// 控制器每次 notify（换章 / 章节名更新 / 进度的内存更新）都会重建整个
+  /// 阅读页面。章节正文本身不会变，所以直接复用上一次的 Widget 实例：
+  /// Flutter 遇到同一个实例会跳过 rebuild，也不会重跑布局。
+  Widget _chapterChunkCached(
+    ReaderController controller,
+    int index,
+    Color textColor,
+    Color subColor,
+  ) {
+    final String stamp = _chunkStamp(
+      controller,
+      textColor,
+      subColor,
+      Theme.of(context).brightness,
+    );
+    if (stamp != _chunkStampValue) {
+      _chunkStampValue = stamp;
+      _chunkCache.clear();
+      _paragraphCache.clear();
+    }
+    if (index < 0 || index >= controller.chapters.length) {
+      return const SizedBox.shrink();
+    }
+    final Chapter chapter = controller.chapters[index];
+    final _ChunkEntry? cached = _chunkCache[index];
+    if (cached != null && identical(cached.chapter, chapter)) {
+      return cached.widget;
+    }
+    final Widget widget = RepaintBoundary(
+      child: _buildChapterChunk(controller, index, textColor, subColor),
+    );
+    if (_chunkCache.length >= 48) {
+      _chunkCache.remove(_chunkCache.keys.first);
+    }
+    _chunkCache[index] = _ChunkEntry(chapter, widget);
+    return widget;
   }
 
   Widget _buildChapterChunk(
@@ -1608,7 +1812,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   ) {
     final Chapter chapter = controller.chapters[index];
     final ReadingPreferences prefs = controller.preferences;
-    final List<String> paragraphs = _paragraphsOf(chapter);
+    final List<String> paragraphs = _paragraphsCached(index, chapter);
     final bool isLast = index == controller.chapters.length - 1;
     final String heading =
         chapter.title.isEmpty ? '第 ${index + 1} 章' : chapter.title;
@@ -1912,6 +2116,20 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                         child: _buildReadingSurface(controller, size),
                       ),
                     ),
+                    // 续读定位完成前用底色盖住正文：粗跳 → 精确落位要等
+                    // 一两帧，露出来就是「抽搐好几下」。挡板最多存在 1.5 秒。
+                    if (!_positioned)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: ColoredBox(
+                            color: _customBackgroundPath(controller) == null
+                                ? ReaderBackgroundView.baseColor(
+                                    controller.backgroundId,
+                                  )
+                                : const Color(0xF0101010),
+                          ),
+                        ),
+                      ),
                     // 背景压暗：阅读设置里的「背景微调」。
                     if (controller.preferences.backgroundDim > 0)
                       Positioned.fill(
@@ -1986,7 +2204,63 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             width: 0.8,
           ),
         ),
-        child: content,
+        child: Stack(
+          children: <Widget>[
+            content,
+            // 进度细线：贴在正文卡片下沿的一根 2px 光带。
+            // 不占正文空间，也不像浮窗一样挡字，余光扫一眼就知道读到哪了。
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 2,
+              child: IgnorePointer(
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _progressLine,
+                  builder: (BuildContext context, double value, Widget? child) {
+                    return Align(
+                      alignment: Alignment.centerLeft,
+                      child: FractionallySizedBox(
+                        widthFactor: value.clamp(0.0, 1.0),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: <Color>[
+                                AppColors.alpha(
+                                  AppColors.accent(
+                                    Theme.of(context).brightness,
+                                  ),
+                                  0.35,
+                                ),
+                                AppColors.alpha(
+                                  AppColors.accent(
+                                    Theme.of(context).brightness,
+                                  ),
+                                  0.85,
+                                ),
+                              ],
+                            ),
+                            boxShadow: <BoxShadow>[
+                              BoxShadow(
+                                color: AppColors.alpha(
+                                  AppColors.accent(
+                                    Theme.of(context).brightness,
+                                  ),
+                                  0.45,
+                                ),
+                                blurRadius: 6,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2130,6 +2404,22 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     }
     return null;
   }
+}
+
+/// 章节分段缓存条目（章节对象用来判断内容是否被替换）。
+class _ParagraphEntry {
+  const _ParagraphEntry(this.chapter, this.paragraphs);
+
+  final Chapter chapter;
+  final List<String> paragraphs;
+}
+
+/// 章节整块 Widget 缓存条目。
+class _ChunkEntry {
+  const _ChunkEntry(this.chapter, this.widget);
+
+  final Chapter chapter;
+  final Widget widget;
 }
 
 /// 左右分页模式中的一页。

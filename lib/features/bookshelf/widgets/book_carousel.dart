@@ -257,6 +257,31 @@ class BookCarouselState extends State<BookCarousel> {
                 ),
               ),
 
+              // 书架中央的一团柔光：纯渐变，不加模糊、不加图层，
+              // 让中间那本书像被顶光照着，书架不再是一块平底。
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(
+                        center: const Alignment(0, 0.42),
+                        radius: 0.78,
+                        colors: <Color>[
+                          AppColors.alpha(
+                            AppColors.accent(brightness),
+                            brightness == Brightness.dark ? 0.12 : 0.08,
+                          ),
+                          AppColors.alpha(
+                            AppColors.accent(brightness),
+                            0,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
               // 书本层：PageView 负责手势与惯性，几何变换在每帧内计算。
               Positioned.fill(
                 child: PageView.builder(
@@ -366,6 +391,28 @@ class BookCarouselState extends State<BookCarousel> {
         ? 1.0
         : (1 - (distance - 3.0) / 1.2).clamp(0.0, 1.0).toDouble();
 
+    // 完全透明之后不再构建：每本带透视矩阵的书都要一层离屏 layer，
+    // PageView 会把屏幕外的邻居也建出来，全部画一遍就是书架卡顿的主因。
+    // 这里直接返回空盒子，离屏 layer 与阴影栅格化都省掉了。
+    if (fadeOut <= 0.001) {
+      return const SizedBox.shrink();
+    }
+
+    Widget cover = RepaintBoundary(
+      child: BookCoverArt(
+        book: book,
+        width: coverWidth,
+        height: coverHeight,
+        // 侧边只做轻微压暗（原来 1.0 会把封面压成纯黑书脊，
+        // 看起来就是「只剩一条窄书脊」）。
+        sideFade: (1 - turn) * 0.30,
+      ),
+    );
+    // 只有真正需要淡出的边缘书才加一层 Opacity（Opacity 也要开 layer）。
+    if (fadeOut < 0.999) {
+      cover = Opacity(opacity: fadeOut, child: cover);
+    }
+
     return Align(
       alignment: Alignment.bottomCenter,
       child: SizedBox(
@@ -380,25 +427,13 @@ class BookCarouselState extends State<BookCarousel> {
               bottom: stageHeight * 0.085,
               width: coverWidth,
               height: coverHeight,
-              child: Opacity(
-                opacity: fadeOut,
-                child: Transform(
-                  alignment: Alignment.bottomCenter,
-                  transform: transform,
-                  child: PressableScale(
-                    pressedScale: 0.97,
-                    onTap: () => widget.onBookTap(book),
-                    child: RepaintBoundary(
-                      child: BookCoverArt(
-                        book: book,
-                        width: coverWidth,
-                        height: coverHeight,
-                        // 侧边只做轻微压暗（原来 1.0 会把封面压成纯黑书脊，
-                        // 看起来就是「只剩一条窄书脊」）。
-                        sideFade: (1 - turn) * 0.30,
-                      ),
-                    ),
-                  ),
+              child: Transform(
+                alignment: Alignment.bottomCenter,
+                transform: transform,
+                child: PressableScale(
+                  pressedScale: 0.97,
+                  onTap: () => widget.onBookTap(book),
+                  child: cover,
                 ),
               ),
             ),

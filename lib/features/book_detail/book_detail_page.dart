@@ -132,8 +132,6 @@ class _BookDetailPageState extends State<BookDetailPage> {
                         const SizedBox(height: 26),
                         _buildTagsSection(context),
                         const SizedBox(height: 26),
-                        _buildReadingSection(context),
-                        const SizedBox(height: 26),
                         _buildStatsSection(context),
                         const SizedBox(height: 28),
                         _buildContents(context),
@@ -141,6 +139,9 @@ class _BookDetailPageState extends State<BookDetailPage> {
                       ],
                     ),
                   ),
+                  // 阅读入口常驻底部：不随内容滚动，也不会因为上方数据
+                  // 异步撑开高度而上下乱跳。
+                  if (!_selecting) _buildReadingBar(context),
                   if (_selecting) _buildSelectionBar(context),
                 ],
               );
@@ -168,7 +169,33 @@ class _BookDetailPageState extends State<BookDetailPage> {
             onTap: _viewCover,
             onLongPress: _changeCover,
             child: Stack(
+              clipBehavior: Clip.none,
               children: <Widget>[
+                // 封面背后一团柔光：纯径向渐变，几乎不影响性能，
+                // 但能让整块封面从背景里「浮」起来，页面不至于太扁。
+                Positioned(
+                  left: -18,
+                  right: -18,
+                  top: -10,
+                  bottom: -22,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(
+                          center: const Alignment(0, 0.35),
+                          radius: 0.72,
+                          colors: <Color>[
+                            AppColors.alpha(
+                              AppColors.accent(brightness),
+                              brightness == Brightness.dark ? 0.20 : 0.13,
+                            ),
+                            AppColors.alpha(AppColors.accent(brightness), 0),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
                 BookCoverArt(book: book, width: 120, height: 168),
                 Positioned(
                   right: 6,
@@ -375,86 +402,110 @@ class _BookDetailPageState extends State<BookDetailPage> {
 
   // ---------------------------------------------------------------- 阅读入口
 
-  Widget _buildReadingSection(BuildContext context) {
+  /// 底部常驻的阅读动作栏。
+  ///
+  /// 之前这块按钮在滚动内容里，上方的封面、元数据、标签都是异步加载，
+  /// 每加载出一段就把按钮往下推一次；点下去时手指还在原位，按钮已经
+  /// 跑到别处了，代价就是「点了没反应」。固定成底栏后位置恒定。
+  Widget _buildReadingBar(BuildContext context) {
     final Brightness brightness = Theme.of(context).brightness;
+    final Color veil = brightness == Brightness.dark
+        ? const Color(0xFF0B0B0B)
+        : const Color(0xFFF3F2EE);
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          LiquidGlass(
-            borderRadius: 22,
-            onTap: () => _openReader(_c.lastChapterIndex, resume: true),
-            child: SizedBox(
-              height: 56,
-              child: Row(
-                children: <Widget>[
-                  const SizedBox(width: 20),
-                  Icon(
-                    Icons.play_arrow_rounded,
-                    size: 22,
-                    color: AppColors.accent(brightness),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          '开始阅读',
-                          style: TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.8,
-                            color: AppColors.textPrimary(brightness),
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          'CONTINUE READING',
-                          style: AppTypography.englishLabel(brightness,
-                                  fontSize: 7.8, letterSpacing: 2.0)
-                              .copyWith(
-                                  color: AppColors.textTertiary(brightness)),
-                        ),
-                      ],
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[
+            AppColors.alpha(veil, 0),
+            AppColors.alpha(veil, 0.82),
+            AppColors.alpha(veil, 0.96),
+          ],
+          stops: const <double>[0.0, 0.55, 1.0],
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 14, 24, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            LiquidGlass(
+              borderRadius: 22,
+              onTap: () => _openReader(_c.lastChapterIndex, resume: true),
+              child: SizedBox(
+                height: 56,
+                child: Row(
+                  children: <Widget>[
+                    const SizedBox(width: 20),
+                    Icon(
+                      Icons.play_arrow_rounded,
+                      size: 22,
+                      color: AppColors.accent(brightness),
                     ),
-                  ),
-                  Icon(
-                    Icons.arrow_forward_rounded,
-                    size: 18,
-                    color: AppColors.textSecondary(brightness),
-                  ),
-                  const SizedBox(width: 18),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: <Widget>[
-              Icon(
-                Icons.bookmark_border_rounded,
-                size: 13,
-                color: AppColors.textTertiary(brightness),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  '上次读到：${_c.lastChapterLabel}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    color: AppColors.textSecondary(brightness),
-                  ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            '开始阅读',
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.8,
+                              color: AppColors.textPrimary(brightness),
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            'CONTINUE READING',
+                            style: AppTypography.englishLabel(
+                              brightness,
+                              fontSize: 7.8,
+                              letterSpacing: 2.0,
+                            ).copyWith(color: AppColors.textTertiary(brightness)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 18,
+                      color: AppColors.textSecondary(brightness),
+                    ),
+                    const SizedBox(width: 18),
+                  ],
                 ),
               ),
-            ],
-          ),
-        ],
+            ),
+            const SizedBox(height: 9),
+            Row(
+              children: <Widget>[
+                Icon(
+                  Icons.bookmark_border_rounded,
+                  size: 13,
+                  color: AppColors.textTertiary(brightness),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    '上次读到：${_c.lastChapterLabel}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: AppColors.textSecondary(brightness),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -1,18 +1,15 @@
 {
-  "versionName": "1.0.8",
-  "versionCode": 9,
+  "versionName": "1.1.1",
+  "versionCode": 11,
+  "releaseChannel": "公开版",
+  "downloadUrl": "https://github.com/Maxwell9178/nakano-wenku-flutter/releases/download/1.1.1/app-release.apk",
   "changelog": [
-    "续读改为精确锚点：回到上次那一行文字，不再跳错章节",
-    "一章停留满 1 分钟才保存进度，翻到别章看一眼不会污染记录",
-    "封面可查看大图并保存到相册（含 EPUB 自带封面）",
-    "书架封面加入缓存，快速拖动滑动条不再变灰块",
-    "修复滑动条点一下跳到末尾、拖动卡住",
-    "移除阅读页右下角百分比模块",
-    "全局关闭文字下划线与彩色选中手柄，去掉按钮下的黄线",
-    "书籍分享卡与读完卡片跟随主题与装饰色，去掉阅读进度",
-    "隐私与安全说明页并列展示官网与 GitHub 地址"
-  ],
-  "downloadUrl": "https://github.com/Maxwell9178/nakano-wenku-flutter/releases/download/1.0.8/app-release.apk",
-  "preRelease": false,
-  "releaseChannel": "公开版"
+    "阅读页提速：滚动时不再每帧扫描全部章节，长书、大章节明显更顺",
+    "进入阅读不再「抽搐」：续读定位一次落位，落位完成前不露出中间状态",
+    "「开始阅读」固定在书籍详情页底部，不会再被上方内容顶走而点空",
+    "阅读页正文卡片下沿新增一条 2px 进度细线，不再用浮窗挡字",
+    "底部导航的选中态改成一枚会滑动的玻璃胶囊，换页时是滑过去而不是硬切",
+    "详情页封面背后加入柔光、书架中央加入顶光，页面不再是一块平底",
+    "液态玻璃与书架剔除了看不见的图层，整体掉帧进一步减少"
+  ]
 }

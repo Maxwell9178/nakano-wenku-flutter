@@ -118,8 +118,15 @@ class LiquidGlass extends StatelessWidget {
             ),
           ),
 
-          // 3. 边缘折射：沿内缘再糊一层，背景在边框附近被「放大」的错觉
-          if (sheen && sigma > 0.4 && intensity > 0.02)
+          // 3. 边缘折射：沿内缘一圈高对比渐变，制造背景在边框附近被
+          //    「放大」的错觉。
+          //
+          //    这里原来还叠了第二个 BackdropFilter 单独再糊一遍。但每个
+          //    BackdropFilter 都会把整块 backdrop 重糊一次（ClipPath 只裁
+          //    绘制范围，不会缩小模糊面积），而一页上可能有六七块玻璃——
+          //    一块玻璃两遍模糊就是卡顿的主因。现在只保留主体那一次模糊，
+          //    边缘的折射感改用更硬的渐变补回来，视觉差别很小。
+          if (sheen && intensity > 0.02)
             Positioned.fill(
               child: IgnorePointer(
                 child: ClipPath(
@@ -128,32 +135,17 @@ class LiquidGlass extends StatelessWidget {
                     bandWidth: (borderRadius * 0.26).clamp(6.0, 20.0) *
                         (0.45 + 1.05 * intensity),
                   ),
-                  child: BackdropFilter(
-                    filter: ui.ImageFilter.blur(
-                      sigmaX: sigma * (1.10 + 2.0 * intensity),
-                      sigmaY: sigma * (1.10 + 2.0 * intensity),
-                    ),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: <Color>[
-                            AppColors.alpha(
-                              Colors.white,
-                              isDark ? 0.16 : 0.34,
-                            ),
-                            AppColors.alpha(
-                              Colors.white,
-                              isDark ? 0.03 : 0.14,
-                            ),
-                            AppColors.alpha(
-                              Colors.black,
-                              isDark ? 0.10 : 0.03,
-                            ),
-                          ],
-                          stops: const <double>[0.0, 0.55, 1.0],
-                        ),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: <Color>[
+                          AppColors.alpha(Colors.white, isDark ? 0.22 : 0.44),
+                          AppColors.alpha(Colors.white, isDark ? 0.05 : 0.18),
+                          AppColors.alpha(Colors.black, isDark ? 0.14 : 0.045),
+                        ],
+                        stops: const <double>[0.0, 0.55, 1.0],
                       ),
                     ),
                   ),
@@ -248,6 +240,12 @@ class LiquidGlass extends StatelessWidget {
         ],
       ),
     );
+
+    // 玻璃是「内容不变但每帧都可能被父级重绘」的典型：套一层
+    // RepaintBoundary 后，静止时模糊结果被缓存成一层 layer，
+    // 不再跟着父级 rebuild 反复重糊。缩放按压由外层 PressableScale
+    // 直接对这一层做合成，代价很低。
+    surface = RepaintBoundary(child: surface);
 
     if (onTap != null || onLongPress != null) {
       surface = PressableScale(
