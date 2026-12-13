@@ -36,10 +36,16 @@ import 'widgets/tag_radar_chart.dart';
 /// 负责账号信息、入驻天数、阅读时长、打卡日历、书籍统计、偏好雷达图，
 /// 以及数据包导出 / 导入与账号数据删除（两次确认）。
 class ProfilePage extends StatefulWidget {
-  const ProfilePage({super.key, this.active = true});
+  const ProfilePage({super.key, this.active = true, this.asPage = false});
 
   /// 当前是否处于选中标签页：从别的标签切回来时刷新一次统计。
   final bool active;
+
+  /// 作为独立页面被 push 进来时为真：顶部多一个返回键。
+  ///
+  /// 活力版把「我的」收成首页上的一个数据面板，完整的阅读数据、数据包
+  /// 导出与账号删除仍然要在那里能进得去，所以复用这一整页。
+  final bool asPage;
 
   @override
   State<ProfilePage> createState() => _ProfilePageState();
@@ -292,6 +298,22 @@ class _ProfilePageState extends State<ProfilePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
+          if (widget.asPage)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: IconButton(
+                tooltip: '返回',
+                padding: EdgeInsets.zero,
+                alignment: Alignment.centerLeft,
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: Icon(
+                  Icons.arrow_back_rounded,
+                  size: 20,
+                  color: AppColors.accent(brightness),
+                ),
+              ),
+            ),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: <Widget>[

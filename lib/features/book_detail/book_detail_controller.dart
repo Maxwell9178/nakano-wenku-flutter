@@ -82,6 +82,15 @@ class BookDetailController extends ChangeNotifier {
     _loading = true;
     notifyListeners();
 
+    // 页面拿到的 Book 是进入时的快照；阅读页可能已经改过进度、上次读到、
+    // 阅读时长，回来时必须重新读盘，否则「上次读到」永远停在旧值。
+    for (final Book stored in _books.loadAll()) {
+      if (stored.number == _book.number) {
+        _book = stored;
+        break;
+      }
+    }
+
     final List<Chapter> loaded = await _chapterRepository.load(_book.number);
     _chapters = loaded;
 

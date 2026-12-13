@@ -248,7 +248,7 @@ class AppSettingsController extends ChangeNotifier {
   static const DecorationTone _defaultDecorationTone = DecorationTone.none;
   static const FrameRateOption _defaultFrameRate = FrameRateOption.system;
   static const bool _defaultReduceMotion = false;
-  static const InterfaceMode _defaultInterfaceMode = InterfaceMode.classic;
+  static const InterfaceMode _defaultInterfaceMode = InterfaceMode.vibrant;
 
   /// 全局「减少动画」开关的静态快照。
   ///

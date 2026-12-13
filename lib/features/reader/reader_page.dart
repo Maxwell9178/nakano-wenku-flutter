@@ -1929,7 +1929,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         padding: EdgeInsets.fromLTRB(
           prefs.leftMargin,
           prefs.topMargin,
-          prefs.rightMargin,
+          // 右侧悬浮胶囊给正文让位，否则每行最后几个字被压住。
+          prefs.rightMargin + (_immersive ? 0 : 26),
           prefs.bottomMargin + (_immersive ? 56 : 84),
         ),
         itemCount: controller.chapters.length,
@@ -2223,7 +2224,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       padding: EdgeInsets.fromLTRB(
         prefs.leftMargin,
         prefs.topMargin,
-        prefs.rightMargin,
+        // 右侧悬浮条常年挂在那里，正文右边距要给它让出位置，
+        // 否则每页最后几个字会被那枚玻璃胶囊压住。
+        prefs.rightMargin + (_immersive ? 0 : 26),
         prefs.bottomMargin,
       ),
       // 分页模式不再套滚动视图：切页只按左右翻，页面内不允许上下滑动。
@@ -2413,63 +2416,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             width: 0.8,
           ),
         ),
-        child: Stack(
-          children: <Widget>[
-            content,
-            // 进度细线：贴在正文卡片下沿的一根 2px 光带。
-            // 不占正文空间，也不像浮窗一样挡字，余光扫一眼就知道读到哪了。
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: 2,
-              child: IgnorePointer(
-                child: ValueListenableBuilder<double>(
-                  valueListenable: _progressLine,
-                  builder: (BuildContext context, double value, Widget? child) {
-                    return Align(
-                      alignment: Alignment.centerLeft,
-                      child: FractionallySizedBox(
-                        widthFactor: value.clamp(0.0, 1.0),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: <Color>[
-                                AppColors.alpha(
-                                  AppColors.accent(
-                                    Theme.of(context).brightness,
-                                  ),
-                                  0.35,
-                                ),
-                                AppColors.alpha(
-                                  AppColors.accent(
-                                    Theme.of(context).brightness,
-                                  ),
-                                  0.85,
-                                ),
-                              ],
-                            ),
-                            boxShadow: <BoxShadow>[
-                              BoxShadow(
-                                color: AppColors.alpha(
-                                  AppColors.accent(
-                                    Theme.of(context).brightness,
-                                  ),
-                                  0.45,
-                                ),
-                                blurRadius: 6,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ],
-        ),
+        // 下沿那条 2px 进度光带已经去掉：它用的是强调色，
+        // 在经典配色下就是一条突兀的黄线，用户明确要求删除。
+        child: content,
       ),
     );
   }

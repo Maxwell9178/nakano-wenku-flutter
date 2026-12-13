@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/liquid_glass.dart';
 import '../../../core/widgets/pressable_scale.dart';
-import '../../../core/widgets/thin_divider.dart';
 
 /// 阅读页右侧的液态玻璃侧边条。
 ///
@@ -33,30 +32,6 @@ class ReaderSidebar extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          RotatedBox(
-            quarterTurns: 3,
-            child: SizedBox(
-              width: 96,
-              child: Text(
-                bookLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 9.5,
-                  letterSpacing: 1.2,
-                  color: AppColors.alpha(textColor, 0.62),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          ThinDivider(
-            width: 18,
-            thickness: 0.7,
-            color: AppColors.alpha(textColor, 0.22),
-          ),
-          const SizedBox(height: 8),
           _SideButton(
             icon: Icons.tune_rounded,
             tooltip: '阅读设置',

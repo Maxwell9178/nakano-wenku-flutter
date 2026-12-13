@@ -126,62 +126,83 @@ class _SearchPageState extends State<SearchPage> {
                     .clamp(48.0, 180.0)
                     .toDouble();
 
-                return Column(
+                // 作为独立页面 push 进来时给一个返回键；
+                // 作为底部标签页使用时 canPop 为 false，不显示。
+                final bool canPop = Navigator.of(context).canPop();
+                return Stack(
                   children: <Widget>[
-                    SizedBox(height: topSpace),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: Column(
-                        children: <Widget>[
-                          Text(
-                            '搜索',
-                            style: AppTypography.chineseTitle(
-                              brightness,
-                              fontSize: 24,
-                            ).copyWith(
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 2.0,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'SEARCH',
-                            style: AppTypography.englishLabel(
-                              brightness,
-                              fontSize: 9,
-                              letterSpacing: 3.2,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          ThinDivider(
-                            width: 40,
-                            gradient: LinearGradient(
-                              colors: <Color>[
-                                AppColors.alpha(
-                                  AppColors.accent(brightness),
-                                  0.8,
+                    Column(
+                      children: <Widget>[
+                        SizedBox(height: topSpace),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: Column(
+                            children: <Widget>[
+                              Text(
+                                '搜索',
+                                style: AppTypography.chineseTitle(
+                                  brightness,
+                                  fontSize: 24,
+                                ).copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 2.0,
                                 ),
-                                AppColors.alpha(
-                                  AppColors.accent(brightness),
-                                  0.1,
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'SEARCH',
+                                style: AppTypography.englishLabel(
+                                  brightness,
+                                  fontSize: 9,
+                                  letterSpacing: 3.2,
                                 ),
-                              ],
-                            ),
+                              ),
+                              const SizedBox(height: 10),
+                              ThinDivider(
+                                width: 40,
+                                gradient: LinearGradient(
+                                  colors: <Color>[
+                                    AppColors.alpha(
+                                      AppColors.accent(brightness),
+                                      0.8,
+                                    ),
+                                    AppColors.alpha(
+                                      AppColors.accent(brightness),
+                                      0.1,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
+                        const SizedBox(height: 22),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: _buildSearchField(brightness, controller),
+                        ),
+                        const SizedBox(height: 18),
+                        Expanded(
+                          child: controller.hasQuery
+                              ? _buildResults(brightness, controller)
+                              : _buildIdle(brightness, controller),
+                        ),
+                      ],
+                    ),
+                    if (canPop)
+                      Positioned(
+                        top: 10,
+                        left: 12,
+                        child: IconButton(
+                          tooltip: '返回',
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          icon: Icon(
+                            Icons.arrow_back_rounded,
+                            size: 20,
+                            color: AppColors.accent(brightness),
+                          ),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 22),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: _buildSearchField(brightness, controller),
-                    ),
-                    const SizedBox(height: 18),
-                    Expanded(
-                      child: controller.hasQuery
-                          ? _buildResults(brightness, controller)
-                          : _buildIdle(brightness, controller),
-                    ),
                   ],
                 );
               },

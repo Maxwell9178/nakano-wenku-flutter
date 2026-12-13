@@ -1096,6 +1096,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
         AppRoutes.comic,
         arguments: updated,
       );
+      await _refreshAfterReading();
       return;
     }
     // 传入真实的章节标题：阅读页据此判定「明确指定章节进入」，
@@ -1105,6 +1106,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
         AppRoutes.reader,
         arguments: ReaderArguments(book: updated),
       );
+      await _refreshAfterReading();
       return;
     }
     final String chapterTitle =
@@ -1119,6 +1121,19 @@ class _BookDetailPageState extends State<BookDetailPage> {
         chapterTitle: chapterTitle.isEmpty ? null : chapterTitle,
       ),
     );
+    await _refreshAfterReading();
+  }
+
+  /// 从阅读页回来时重新读盘。
+  ///
+  /// 阅读页那边会写入进度、上次读到的章节和阅读时长；详情页如果继续用
+  /// 进入时的旧快照，底部的「上次读到」和本书数据就一直是旧的。
+  Future<void> _refreshAfterReading() async {
+    if (!mounted) {
+      return;
+    }
+    await _c.load();
+    await _loadExtras();
   }
 }
 

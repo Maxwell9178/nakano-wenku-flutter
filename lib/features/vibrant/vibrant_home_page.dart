@@ -229,92 +229,112 @@ class _VibrantHomePageState extends State<VibrantHomePage> {
     final double height = (screen.height * 0.28).clamp(186.0, 264.0);
     final int todayMinutes = controller.stats.todaySeconds ~/ 60;
 
-    return Container(
-      height: height,
-      padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: AppColors.alpha(accent, 0.30),
-          width: 1,
-        ),
-        color: AppColors.alpha(
-          Theme.of(context).brightness == Brightness.dark
-              ? AppColors.darkSurface
-              : AppColors.lightSurface,
-          0.72,
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    // 整块可点：活力版把「我的」收成一块面板，但阅读数据、数据包导出、
+    // 账号删除这些入口不能丢，点进去复用经典版那一整页。
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _openRoute(AppRoutes.profile),
+      child: Stack(
         children: <Widget>[
-          Expanded(
-            flex: 58,
-            child: VibrantStatsPanel(
-              stats: controller.stats,
-              bookCount: controller.books.length,
-              accent: accent,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            flex: 42,
-            // 需求：今日已读 / 已入驻上下排，外面用一个小方块围起来。
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-                color: AppColors.alpha(accent, 0.07),
-                border: Border.all(color: AppColors.alpha(accent, 0.22)),
+          Container(
+            height: height,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: AppColors.alpha(accent, 0.30),
+                width: 1,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Expanded(
-                    child: _StatBox(
-                      label: '今日已读',
-                      value: '$todayMinutes',
-                      unit: '分钟',
-                      accent: accent,
-                      brightness: brightness,
-                    ),
-                  ),
-                  Container(
-                    height: 1,
-                    margin: const EdgeInsets.symmetric(vertical: 4),
-                    color: AppColors.alpha(accent, 0.18),
-                  ),
-                  Expanded(
-                    child: _StatBox(
-                      label: '已入驻',
-                      value: '${controller.joinedDays}',
-                      unit: '天',
-                      accent: accent,
-                      brightness: brightness,
-                    ),
-                  ),
-                ],
+              color: AppColors.alpha(
+                Theme.of(context).brightness == Brightness.dark
+                    ? AppColors.darkSurface
+                    : AppColors.lightSurface,
+                0.72,
               ),
             ),
-          ),
-          const SizedBox(width: 4),
-          SizedBox(
-            width: 22,
-            child: Center(
-              child: RotatedBox(
-                quarterTurns: 1,
-                child: Text(
-                  controller.displayName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    letterSpacing: 2,
-                    color: AppColors.alpha(accent, 0.85),
-                    fontWeight: FontWeight.w600,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Expanded(
+                  flex: 58,
+                  child: VibrantStatsPanel(
+                    stats: controller.stats,
+                    bookCount: controller.books.length,
+                    accent: accent,
                   ),
                 ),
-              ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 42,
+                  // 需求：今日已读 / 已入驻上下排，外面用一个小方块围起来。
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      color: AppColors.alpha(accent, 0.07),
+                      border: Border.all(color: AppColors.alpha(accent, 0.22)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        Expanded(
+                          child: _StatBox(
+                            label: '今日已读',
+                            value: '$todayMinutes',
+                            unit: '分钟',
+                            accent: accent,
+                            brightness: brightness,
+                          ),
+                        ),
+                        Container(
+                          height: 1,
+                          margin: const EdgeInsets.symmetric(vertical: 4),
+                          color: AppColors.alpha(accent, 0.18),
+                        ),
+                        Expanded(
+                          child: _StatBox(
+                            label: '已入驻',
+                            value: '${controller.joinedDays}',
+                            unit: '天',
+                            accent: accent,
+                            brightness: brightness,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                SizedBox(
+                  width: 22,
+                  child: Center(
+                    child: RotatedBox(
+                      quarterTurns: 1,
+                      child: Text(
+                        controller.displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          letterSpacing: 2,
+                          color: AppColors.alpha(accent, 0.85),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Positioned(
+            top: 6,
+            right: 6,
+            child: Icon(
+              Icons.chevron_right_rounded,
+              size: 15,
+              color: AppColors.alpha(accent, 0.55),
             ),
           ),
         ],
@@ -389,7 +409,9 @@ class _VibrantHomePageState extends State<VibrantHomePage> {
     int rowIndex = 0;
 
     while (index < books.length) {
-      final bool lShape = rowIndex % 5 == 4 && books.length - index >= 3;
+      // 每四排来一次 L 形（左边一本高块 + 右边两本上下叠），
+      // 比原来「第五排才出现」更容易被看到，也不至于太密。
+      final bool lShape = rowIndex % 4 == 3 && books.length - index >= 3;
       if (lShape) {
         final Book tall = books[index];
         final Book top = books[index + 1];
@@ -401,15 +423,15 @@ class _VibrantHomePageState extends State<VibrantHomePage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 Expanded(
-                  child: _tile(tall, 184, accent, index),
+                  child: _tile(tall, 176, accent, index),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     children: <Widget>[
-                      Expanded(child: _tile(top, 86, accent, index + 1)),
+                      Expanded(child: _tile(top, 82, accent, index + 1)),
                       const SizedBox(height: 12),
-                      Expanded(child: _tile(bottom, 86, accent, index + 2)),
+                      Expanded(child: _tile(bottom, 82, accent, index + 2)),
                     ],
                   ),
                 ),
@@ -423,22 +445,57 @@ class _VibrantHomePageState extends State<VibrantHomePage> {
           countPattern[rowIndex % countPattern.length],
           books.length - index,
         );
-        final double height = count >= 3 ? 128 : (count == 2 ? 150 : 164);
+        final double height = count >= 3 ? 132 : (count == 2 ? 152 : 164);
+        if (count == 1) {
+          // 单本一排：不要拉满整行，缩到六成宽并左右交错，
+          // 这样「散落感」才成立，也不会出现一张空荡荡的大白卡。
+          rows.add(
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Align(
+                alignment: rowIndex.isEven
+                    ? Alignment.centerLeft
+                    : Alignment.centerRight,
+                child: FractionallySizedBox(
+                  widthFactor: 0.62,
+                  child: SizedBox(
+                    height: height,
+                    child: _tile(books[index], height, accent, index),
+                  ),
+                ),
+              ),
+            ),
+          );
+          index += 1;
+          rowIndex++;
+          continue;
+        }
+        // 同一排里的书块高度也故意参差一点，配合角度差做出「散落」的层次；
+        // 差值只有几像素，不会破坏阅读，但能明显抹平「九宫格」的感觉。
+        const List<double> heightJitter = <double>[0, -9, 7];
         final List<Widget> children = <Widget>[];
         for (int i = 0; i < count; i++) {
           if (i > 0) {
             children.add(const SizedBox(width: 12));
           }
+          final double tileHeight =
+              height + heightJitter[(rowIndex + i) % heightJitter.length];
           children.add(Expanded(
-              child: _tile(books[index + i], height, accent, index + i)));
+            child: Center(
+              child: SizedBox(
+                height: tileHeight,
+                child: _tile(books[index + i], tileHeight, accent, index + i),
+              ),
+            ),
+          ));
         }
         rows.add(
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: SizedBox(
-              height: height,
+              height: height + 7,
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: children,
               ),
             ),

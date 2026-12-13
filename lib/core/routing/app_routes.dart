@@ -37,6 +37,9 @@ class AppRoutes {
   /// 搜索页（预留，当前为底部标签占位）。
   static const String search = '/search';
 
+  /// 「我的」整页：经典版是底部标签，活力版从首页数据面板 push 进来。
+  static const String profile = '/profile';
+
   /// 设置页（预留）。
   static const String settings = '/settings';
 

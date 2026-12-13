@@ -7,8 +7,10 @@ import '../../features/comic/comic_page.dart';
 import '../../features/home/home_shell.dart';
 import '../../features/import/import_page.dart';
 import '../../features/onboarding/onboarding_page.dart';
+import '../../features/profile/profile_page.dart';
 import '../../features/reader/reader_arguments.dart';
 import '../../features/reader/reader_page.dart';
+import '../../features/search/search_page.dart';
 import '../../features/settings/pages/about_author_page.dart';
 import '../../features/settings/pages/document_page.dart';
 import '../../features/settings/pages/version_page.dart';
@@ -75,6 +77,21 @@ class AppRouter {
         return SoftPageRoute<void>(
           settings: settings,
           builder: (BuildContext context) => const SettingsPage(),
+        );
+
+      case AppRoutes.search:
+        // 活力版的「右上角搜索」是一张独立结果页：
+        // 从主页面 push 进来，因此要能返回（SearchPage 内部按 canPop 画返回键）。
+        return SoftPageRoute<void>(
+          settings: settings,
+          builder: (BuildContext context) => const SearchPage(),
+        );
+
+      case AppRoutes.profile:
+        // 活力版的「我的」面板点进去就是这一页：阅读数据、数据包、账号删除都在这里。
+        return SoftPageRoute<void>(
+          settings: settings,
+          builder: (BuildContext context) => const ProfilePage(asPage: true),
         );
 
       case AppRoutes.version:
