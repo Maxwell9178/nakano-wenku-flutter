@@ -874,6 +874,9 @@ class _BackupAction extends StatelessWidget {
       onTap: onTap,
       child: LiquidGlass(
         borderRadius: 18,
+        // 这两张卡又小又扁，左上角那团反光会聚成一块方形亮斑
+        // （用户说的「左侧奇怪小方块」），这里只保留折射与流光。
+        pool: false,
         // 固定高度：两张卡片文字长短不同（EXPORT .WKARCHIVE / RESTORE BACKUP），
         // 高度由内容撑开时会出现一高一矮，这里统一成同一尺寸并整体居中。
         child: SizedBox(

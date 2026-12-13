@@ -25,6 +25,9 @@ class StorageKeys {
   /// 主题模式：system / light / dark。
   static const String themeMode = 'nw.settings.themeMode';
 
+  /// 界面模式：classic（经典三标签）/ vibrant（活力单页）。
+  static const String interfaceMode = 'nw.settings.interfaceMode';
+
   /// 毛玻璃模糊程度：0~100。
   static const String glassBlur = 'nw.settings.glassBlur';
 

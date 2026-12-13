@@ -1,6 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:gal/gal.dart';
 import 'package:provider/provider.dart';
 
@@ -56,6 +55,9 @@ class _BookDetailPageState extends State<BookDetailPage> {
 
   /// 本书书签 / 批注条数，用于详情页入口角标。
   int _bookmarkCount = 0;
+
+  /// 阅读页正在打开：连点两下不会叠出两个阅读页。
+  bool _openingReader = false;
 
   @override
   void didChangeDependencies() {
@@ -412,6 +414,8 @@ class _BookDetailPageState extends State<BookDetailPage> {
     final Color veil = brightness == Brightness.dark
         ? const Color(0xFF0B0B0B)
         : const Color(0xFFF3F2EE);
+    final double progress = _c.book.progress.clamp(0.0, 1.0);
+    final bool started = progress > 0.001;
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -427,62 +431,18 @@ class _BookDetailPageState extends State<BookDetailPage> {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 14, 24, 12),
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            LiquidGlass(
-              borderRadius: 22,
-              onTap: () => _openReader(_c.lastChapterIndex, resume: true),
-              child: SizedBox(
-                height: 56,
-                child: Row(
-                  children: <Widget>[
-                    const SizedBox(width: 20),
-                    Icon(
-                      Icons.play_arrow_rounded,
-                      size: 22,
-                      color: AppColors.accent(brightness),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            '开始阅读',
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.8,
-                              color: AppColors.textPrimary(brightness),
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            'CONTINUE READING',
-                            style: AppTypography.englishLabel(
-                              brightness,
-                              fontSize: 7.8,
-                              letterSpacing: 2.0,
-                            ).copyWith(color: AppColors.textTertiary(brightness)),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      Icons.arrow_forward_rounded,
-                      size: 18,
-                      color: AppColors.textSecondary(brightness),
-                    ),
-                    const SizedBox(width: 18),
-                  ],
-                ),
-              ),
+            ReadingActionButton(
+              title: started ? '继续阅读' : '开始阅读',
+              english: started ? 'CONTINUE READING' : 'START READING',
+              busy: _openingReader,
+              onTap: _handleReadingTap,
             ),
-            const SizedBox(height: 9),
+            const SizedBox(height: 10),
             Row(
               children: <Widget>[
                 Icon(
@@ -1104,6 +1064,21 @@ class _BookDetailPageState extends State<BookDetailPage> {
     }
   }
 
+  Future<void> _handleReadingTap() async {
+    if (_openingReader) {
+      return;
+    }
+    setState(() => _openingReader = true);
+    HapticFeedback.lightImpact();
+    try {
+      await _openReader(_c.lastChapterIndex, resume: true);
+    } finally {
+      if (mounted) {
+        setState(() => _openingReader = false);
+      }
+    }
+  }
+
   Future<void> _openReader(int chapterIndex, {bool resume = false}) async {
     if (!_c.hasChapters) {
       showSoftMessage(context, '这本书还没有可阅读的章节');
@@ -1547,6 +1522,199 @@ class _StatRow extends StatelessWidget {
       pressedScale: 0.98,
       onTap: onTap,
       child: content,
+    );
+  }
+}
+
+/// 详情页底部的主行动按钮。
+///
+/// 之前是一块毛玻璃卡片，按下去除了页面跳转什么都没有：没有按下反馈，
+/// 没有主次，和旁边那些「信息卡」长得一模一样，所以操作感很差。
+/// 现在换成实心墨块主按钮：
+/// * 按下整体缩到 0.972 并抬起阴影，松手回弹；
+/// * 按下瞬间有一道高光从左扫到右，提示「已经收到这一下了」；
+/// * 文案在「开始 / 继续」之间切换，进度条之外不再重复显示百分比；
+/// * 打开过程中图标换成沙漏并锁住重复点击。
+class ReadingActionButton extends StatefulWidget {
+  const ReadingActionButton({
+    super.key,
+    required this.title,
+    required this.english,
+    required this.busy,
+    required this.onTap,
+  });
+
+  final String title;
+  final String english;
+
+  /// 正在打开阅读页。
+  final bool busy;
+
+  final VoidCallback onTap;
+
+  @override
+  State<ReadingActionButton> createState() => _ReadingActionButtonState();
+}
+
+class _ReadingActionButtonState extends State<ReadingActionButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _sweep = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 620),
+  );
+
+  bool _pressed = false;
+
+  @override
+  void dispose() {
+    _sweep.dispose();
+    super.dispose();
+  }
+
+  void _handleTap() {
+    if (widget.busy) {
+      return;
+    }
+    _sweep.forward(from: 0);
+    widget.onTap();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Brightness brightness = Theme.of(context).brightness;
+    final bool dark = brightness == Brightness.dark;
+    // 浅色主题用近黑墨块，深色主题用近白纸块：单色系统里最高的对比度。
+    final Color ink = dark ? const Color(0xFFF1F1EC) : const Color(0xFF161616);
+    final Color onInk =
+        dark ? const Color(0xFF101010) : const Color(0xFFF8F8F5);
+
+    return Semantics(
+      button: true,
+      label: widget.title,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        onTap: _handleTap,
+        child: AnimatedScale(
+          scale: _pressed ? 0.972 : 1.0,
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOut,
+            height: 58,
+            decoration: BoxDecoration(
+              color: ink,
+              borderRadius: BorderRadius.circular(22),
+              boxShadow: <BoxShadow>[
+                BoxShadow(
+                  color: AppColors.alpha(ink, _pressed ? 0.10 : 0.20),
+                  blurRadius: _pressed ? 8 : 20,
+                  offset: Offset(0, _pressed ? 2 : 8),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(22),
+              child: Stack(
+                children: <Widget>[
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: AnimatedBuilder(
+                        animation: _sweep,
+                        builder: (BuildContext context, Widget? child) {
+                          if (!_sweep.isAnimating) {
+                            return const SizedBox.shrink();
+                          }
+                          return LayoutBuilder(
+                            builder: (
+                              BuildContext context,
+                              BoxConstraints constraints,
+                            ) {
+                              final double width = constraints.maxWidth;
+                              return Transform.translate(
+                                offset: Offset(
+                                  (-0.45 + _sweep.value * 1.9) * width,
+                                  0,
+                                ),
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Container(
+                                    width: width * 0.5,
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        colors: <Color>[
+                                          AppColors.alpha(onInk, 0),
+                                          AppColors.alpha(onInk, 0.18),
+                                          AppColors.alpha(onInk, 0),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Row(
+                      children: <Widget>[
+                        Icon(
+                          widget.busy
+                              ? Icons.hourglass_top_rounded
+                              : Icons.play_arrow_rounded,
+                          size: 22,
+                          color: onInk,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                widget.title,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 1.2,
+                                  color: onInk,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                widget.english,
+                                style: AppTypography.englishLabel(
+                                  brightness,
+                                  fontSize: 7.8,
+                                  letterSpacing: 2.2,
+                                ).copyWith(
+                                  color: AppColors.alpha(onInk, 0.55),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.arrow_forward_rounded,
+                          size: 18,
+                          color: AppColors.alpha(onInk, 0.85),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

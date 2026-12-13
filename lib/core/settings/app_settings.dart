@@ -248,6 +248,7 @@ class AppSettingsController extends ChangeNotifier {
   static const DecorationTone _defaultDecorationTone = DecorationTone.none;
   static const FrameRateOption _defaultFrameRate = FrameRateOption.system;
   static const bool _defaultReduceMotion = false;
+  static const InterfaceMode _defaultInterfaceMode = InterfaceMode.classic;
 
   /// 全局「减少动画」开关的静态快照。
   ///
@@ -288,6 +289,7 @@ class AppSettingsController extends ChangeNotifier {
   String? _customFontPath;
   FrameRateOption _frameRate = _defaultFrameRate;
   bool _reduceMotion = _defaultReduceMotion;
+  InterfaceMode _interfaceMode = _defaultInterfaceMode;
 
   // ---------------- 对外只读状态 ----------------
 
@@ -321,6 +323,10 @@ class AppSettingsController extends ChangeNotifier {
 
   /// 是否减少动画（关闭页面切换与卡片动画）。
   bool get reduceMotion => _reduceMotion;
+
+  /// 当前界面模式：经典三标签 / 活力单页。
+  InterfaceMode get interfaceMode => _interfaceMode;
+  bool get isVibrant => _interfaceMode == InterfaceMode.vibrant;
 
   /// 当前是否需要覆盖全局字体（系统字体时返回 null）。
   String? get fontFamilyOverride {
@@ -391,6 +397,9 @@ class AppSettingsController extends ChangeNotifier {
     _reduceMotion = _storage.getBool(
       StorageKeys.reduceMotion,
       fallback: _defaultReduceMotion,
+    );
+    _interfaceMode = interfaceModeFromStorage(
+      _storage.getString(StorageKeys.interfaceMode),
     );
     disableMotion = _reduceMotion;
     activeFps = _frameRate.fps;
@@ -509,6 +518,16 @@ class AppSettingsController extends ChangeNotifier {
     await _storage.setBool(StorageKeys.reduceMotion, value);
   }
 
+  /// 切换界面模式：经典三标签 ↔ 活力单页。
+  Future<void> setInterfaceMode(InterfaceMode mode) async {
+    if (_interfaceMode == mode) {
+      return;
+    }
+    _interfaceMode = mode;
+    notifyListeners();
+    await _storage.setString(StorageKeys.interfaceMode, mode.name);
+  }
+
   /// 恢复出厂设置（删除账号时调用）。
   ///
   /// 不直接清空 SharedPreferences：那里还有书籍、书签等其它模块的数据，
@@ -524,6 +543,7 @@ class AppSettingsController extends ChangeNotifier {
     AppColors.decoration = null;
     _frameRate = _defaultFrameRate;
     _reduceMotion = _defaultReduceMotion;
+    _interfaceMode = _defaultInterfaceMode;
     disableMotion = _defaultReduceMotion;
     activeFps = _defaultFrameRate.fps;
     notifyListeners();
@@ -546,6 +566,7 @@ class AppSettingsController extends ChangeNotifier {
     );
     await _storage.setString(StorageKeys.frameRate, _frameRate.name);
     await _storage.setBool(StorageKeys.reduceMotion, _reduceMotion);
+    await _storage.setString(StorageKeys.interfaceMode, _interfaceMode.name);
     // 自定义字体路径保留：删除账号时由删除流程单独清理字体文件。
   }
 
@@ -633,4 +654,41 @@ DecorationTone decorationToneFromStorage(String? value) {
     }
   }
   return DecorationTone.none;
+}
+
+/// 界面模式（1.1.2「活力版」）。
+///
+/// classic：原有的三标签（书架 / 搜索 / 我的）结构；
+/// vibrant：把三块合成一页——装饰色标题、平面散落书架、
+/// 右上角搜索入口与「我的」统计区块。
+enum InterfaceMode { classic, vibrant }
+
+extension InterfaceModeX on InterfaceMode {
+  String get label {
+    switch (this) {
+      case InterfaceMode.classic:
+        return '经典';
+      case InterfaceMode.vibrant:
+        return '活力';
+    }
+  }
+
+  String get description {
+    switch (this) {
+      case InterfaceMode.classic:
+        return '三标签：书架 / 搜索 / 我的，信息密度高';
+      case InterfaceMode.vibrant:
+        return '单页合并：平面书架 + 搜索 + 统计，装饰色分区';
+    }
+  }
+}
+
+/// 从存储值还原界面模式。
+InterfaceMode interfaceModeFromStorage(String? value) {
+  for (final InterfaceMode mode in InterfaceMode.values) {
+    if (mode.name == value) {
+      return mode;
+    }
+  }
+  return InterfaceMode.classic;
 }

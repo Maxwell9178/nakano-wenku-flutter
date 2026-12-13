@@ -343,7 +343,13 @@ class BookParser {
     final String text =
         _stripBom(raw).replaceAll('\r\n', '\n').replaceAll('\r', '\n');
 
-    final List<Chapter> chapters = _splitPlainChapters(text);
+    // TXT 里也可能带图：内嵌 HTML <img> 或 Markdown 的 ![](data:...)，
+    // 先把它们抽成 [IMG:N] 标记，再按章节切分。
+    final List<Uint8List> images = <Uint8List>[];
+    final List<String> imageExtensions = <String>[];
+    final String prepared = _extractTextImages(text, images, imageExtensions);
+
+    final List<Chapter> chapters = _splitPlainChapters(prepared);
 
     if (chapters.isEmpty) {
       throw BookParseException('没有解析到正文内容');
@@ -354,7 +360,61 @@ class BookParser {
       author: '佚名',
       chapters: chapters,
       sourceName: displayName,
+      images: images,
+      imageExtensions: imageExtensions,
     );
+  }
+
+  /// 从纯文本里提取内嵌图片（HTML `<img>` 与 Markdown 图片语法）。
+  ///
+  /// 只接受 `data:` 内嵌形式：TXT 没有容器，无法定位外部图片文件。
+  String _extractTextImages(
+    String text,
+    List<Uint8List> images,
+    List<String> imageExtensions,
+  ) {
+    if (!text.contains('data:image') && !text.contains('data:IMAGE')) {
+      return text;
+    }
+
+    String result = text.replaceAllMapped(
+      RegExp(r'<img\b[^>]*>', caseSensitive: false),
+      (Match match) {
+        final String tag = match.group(0)!;
+        final String? rawSrc =
+            _attribute(tag, 'src') ?? _attribute(tag, 'href');
+        if (rawSrc == null) {
+          return '';
+        }
+        final String src = _decodeEntities(rawSrc).trim();
+        if (!src.toLowerCase().startsWith('data:')) {
+          return '';
+        }
+        final int? index = _acceptImage(
+          _decodeDataUri(src),
+          _imageExtensionOf(_dataUriExtension(src)),
+          images,
+          imageExtensions,
+        );
+        return index == null ? '' : '\n[IMG:$index]\n';
+      },
+    );
+
+    result = result.replaceAllMapped(
+      RegExp(r'!\[[^\]]*\]\((data:[^)\s]+)\)', caseSensitive: false),
+      (Match match) {
+        final String src = match.group(1)!.trim();
+        final int? index = _acceptImage(
+          _decodeDataUri(src),
+          _imageExtensionOf(_dataUriExtension(src)),
+          images,
+          imageExtensions,
+        );
+        return index == null ? '' : '\n[IMG:$index]\n';
+      },
+    );
+
+    return result;
   }
 
   /// 章节标题行：第 X 章 / Chapter N / Prologue 等。
@@ -498,16 +558,20 @@ class BookParser {
         while (relative.startsWith('/')) {
           relative = relative.substring(1);
         }
-        final ArchiveFile? entry = _findEntry(archive,
-            relative.startsWith('word/') ? relative : 'word/$relative');
+        // rels 里的 Target 有时写成 "../media/image1.png"，先归一化。
+        final String normalized = relative.startsWith('word/')
+            ? _resolvePath('word', relative.substring(5))
+            : _resolvePath('word', relative);
+        final ArchiveFile? entry = _findEntry(archive, normalized);
         final Uint8List data =
             entry == null ? Uint8List(0) : _entryBytes(entry);
-        if (data.isEmpty) {
-          return '';
-        }
-        images.add(data);
-        imageExtensions.add(_imageExtensionOf(relative));
-        return '\n[IMG:${images.length - 1}]\n';
+        final int? index = _acceptImage(
+          data,
+          _imageExtensionOf(relative),
+          images,
+          imageExtensions,
+        );
+        return index == null ? '' : '\n[IMG:$index]\n';
       },
     );
     xml = xml.replaceAll(RegExp(r'</w:p>'), '\n\n');
@@ -831,8 +895,12 @@ class BookParser {
       // 非法转义保持原样。
     }
 
+    // 以 / 开头的是「从包根算起」的绝对路径（EPUB 里很常见，
+    // 例如 XHTML 里写 src="/Images/01.jpg"），不能再拼上章节目录，
+    // 否则会解析成 OEBPS/Text/Images/01.jpg 而永远找不到图片。
+    final bool rooted = target.startsWith('/');
     final List<String> segments = <String>[];
-    if (baseDirectory.isNotEmpty) {
+    if (!rooted && baseDirectory.isNotEmpty) {
       segments.addAll(
           baseDirectory.split('/').where((String item) => item.isNotEmpty));
     }
@@ -851,8 +919,22 @@ class BookParser {
     return segments.join('/');
   }
 
-  /// 把 XHTML 里的 <img> 换成 [IMG:N] 标记并收集字节。
-  /// 图片解析失败（找不到条目 / 空数据）时标记位置直接清空，不阻断正文。
+  /// 单张插图的内存上限：超过它的图片直接跳过，避免大图把进程内存顶爆。
+  static const int _maxImageBytes = 24 * 1024 * 1024;
+
+  /// 一本书收集的插图总字节上限与张数上限，同样是防 OOM 的闸门。
+  static const int _maxTotalImageBytes = 192 * 1024 * 1024;
+  static const int _maxImages = 600;
+
+  /// 把 XHTML 里的 `<img>` / `<image>` 换成 `[IMG:N]` 标记并收集字节。
+  ///
+  /// 兼容三种常见写法：
+  /// * 相对路径 `src="../Images/01.jpg"`（跟着 OPF 目录解析）；
+  /// * SVG 包裹的 `<image xlink:href="...">`；
+  /// * 内嵌 `data:image/jpeg;base64,...`（不少 EPUB 生成器会把插图直接编进 XHTML，
+  ///   以前这里一律丢弃，正是「文件里的插图死活读不出来」的主因）。
+  ///
+  /// 找不到条目 / 空数据 / 超出上限时，标记位置直接清空，绝不阻断正文。
   String _extractEpubImages(
     String html,
     Archive archive,
@@ -861,32 +943,116 @@ class BookParser {
     List<String> imageExtensions,
   ) {
     return html.replaceAllMapped(
-      RegExp(r'<img\b[^>]*>', caseSensitive: false),
+      RegExp(r'<img\b[^>]*>|<image\b[^>]*>', caseSensitive: false),
       (Match match) {
         final String tag = match.group(0)!;
-        final String? rawSrc =
-            _attribute(tag, 'src') ?? _attribute(tag, 'href');
+        final String? rawSrc = _attribute(tag, 'src') ??
+            _attribute(tag, 'xlink:href') ??
+            _attribute(tag, 'href');
         if (rawSrc == null) {
           return '';
         }
         final String src = _decodeEntities(rawSrc).trim();
-        if (src.isEmpty || src.startsWith('data:')) {
+        if (src.isEmpty) {
           return '';
         }
-        final ArchiveFile? entry = _findEntry(
-          archive,
-          _resolvePath(chapterDirectory, src),
+
+        Uint8List data;
+        String extension;
+        if (src.startsWith('data:')) {
+          data = _decodeDataUri(src);
+          extension = _imageExtensionOf(_dataUriExtension(src));
+        } else {
+          final ArchiveFile? entry = _findEntry(
+            archive,
+            _resolvePath(chapterDirectory, src),
+          );
+          data = entry == null ? Uint8List(0) : _entryBytes(entry);
+          extension = _imageExtensionOf(src);
+        }
+
+        final int? index = _acceptImage(
+          data,
+          extension,
+          images,
+          imageExtensions,
         );
-        final Uint8List data =
-            entry == null ? Uint8List(0) : _entryBytes(entry);
-        if (data.isEmpty) {
+        if (index == null) {
           return '';
         }
-        images.add(data);
-        imageExtensions.add(_imageExtensionOf(src));
-        return '\n[IMG:${images.length - 1}]\n';
+        return '\n[IMG:$index]\n';
       },
     );
+  }
+
+  /// 统一收图：体积、张数、总量三重闸门，通过后返回 `[IMG:N]` 里的 N。
+  int? _acceptImage(
+    Uint8List data,
+    String extension,
+    List<Uint8List> images,
+    List<String> imageExtensions,
+  ) {
+    if (data.isEmpty || data.length > _maxImageBytes) {
+      return null;
+    }
+    // Flutter 的 Image.memory 不认 SVG，矢量图存下来也只会显示占位块，
+    // 这里直接跳过（EPUB 里真正承载位图的 <image> 已经被单独提取了）。
+    if (extension == '.svg') {
+      return null;
+    }
+    if (images.length >= _maxImages) {
+      return null;
+    }
+    int total = 0;
+    for (final Uint8List exist in images) {
+      total += exist.length;
+    }
+    if (total + data.length > _maxTotalImageBytes) {
+      return null;
+    }
+    images.add(data);
+    imageExtensions.add(extension);
+    return images.length - 1;
+  }
+
+  /// 解析 `data:` 协议里的二进制内容；失败返回空字节。
+  Uint8List _decodeDataUri(String uri) {
+    try {
+      final UriData? data = Uri.parse(uri).data;
+      if (data == null) {
+        return Uint8List(0);
+      }
+      return data.contentAsBytes();
+    } catch (_) {
+      // 有些 EPUB 的 base64 里混了换行，Uri 解析会失败，这里手工兜底一次。
+      try {
+        final int comma = uri.indexOf(',');
+        if (comma <= 0) {
+          return Uint8List(0);
+        }
+        final String meta = uri.substring(5, comma).toLowerCase();
+        final String payload =
+            uri.substring(comma + 1).replaceAll(RegExp(r'\s'), '');
+        if (meta.contains('base64')) {
+          return base64Decode(payload);
+        }
+        return latin1.encode(Uri.decodeComponent(payload));
+      } catch (_) {
+        return Uint8List(0);
+      }
+    }
+  }
+
+  /// 从 `data:image/png;base64,...` 里取 mime 的后半段（png / jpeg / ...）。
+  String _dataUriExtension(String uri) {
+    final int semicolon = uri.indexOf(';');
+    final int comma = uri.indexOf(',');
+    final int end = semicolon > 0 && (comma < 0 || semicolon < comma)
+        ? semicolon
+        : (comma > 0 ? comma : uri.length);
+    final String mime = uri.substring(0, end).toLowerCase();
+    final int slash = mime.lastIndexOf('/');
+    return slash >= 0 ? mime.substring(slash + 1) : mime;
   }
 
   /// 按文件名 / media-type 判断图片后缀，非图片一律回退 png。
@@ -894,7 +1060,8 @@ class BookParser {
     final String lower = name.toLowerCase();
     if (lower.endsWith('.jpg') ||
         lower.endsWith('.jpeg') ||
-        lower.contains('jpeg')) {
+        lower.contains('jpeg') ||
+        lower.endsWith('jpg')) {
       return '.jpg';
     }
     if (lower.endsWith('.webp') || lower.contains('webp')) {
@@ -902,6 +1069,12 @@ class BookParser {
     }
     if (lower.endsWith('.gif') || lower.contains('gif')) {
       return '.gif';
+    }
+    if (lower.endsWith('.svg') || lower.contains('svg')) {
+      return '.svg';
+    }
+    if (lower.endsWith('.bmp') || lower.contains('bmp')) {
+      return '.bmp';
     }
     return '.png';
   }

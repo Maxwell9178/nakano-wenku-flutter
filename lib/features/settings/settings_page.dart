@@ -200,6 +200,45 @@ class _SettingsPageState extends State<SettingsPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               _SettingLabel(
+                title: '界面模式',
+                english: settings.interfaceMode == InterfaceMode.vibrant
+                    ? 'VIBRANT'
+                    : 'CLASSIC',
+                brightness: brightness,
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: <Widget>[
+                  _ChoiceChip(
+                    label: '经典',
+                    selected: settings.interfaceMode == InterfaceMode.classic,
+                    onTap: () =>
+                        settings.setInterfaceMode(InterfaceMode.classic),
+                    accent: accent,
+                    brightness: brightness,
+                  ),
+                  const SizedBox(width: 8),
+                  _ChoiceChip(
+                    label: '活力',
+                    selected: settings.interfaceMode == InterfaceMode.vibrant,
+                    onTap: () =>
+                        settings.setInterfaceMode(InterfaceMode.vibrant),
+                    accent: accent,
+                    brightness: brightness,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                settings.interfaceMode.description,
+                style: TextStyle(
+                  fontSize: 10,
+                  height: 1.5,
+                  color: AppColors.textTertiary(brightness),
+                ),
+              ),
+              const SizedBox(height: 18),
+              _SettingLabel(
                 title: '主题',
                 english: 'THEME',
                 brightness: brightness,

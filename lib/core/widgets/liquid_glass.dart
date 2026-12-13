@@ -37,6 +37,7 @@ class LiquidGlass extends StatelessWidget {
     this.borderWidth,
     this.shadows = true,
     this.sheen = true,
+    this.pool = true,
   });
 
   final Widget child;
@@ -66,6 +67,10 @@ class LiquidGlass extends StatelessWidget {
 
   /// 是否绘制反光与描边。
   final bool sheen;
+
+  /// 左上角那团反光是否要画。小卡片上它可以关掉，
+  /// 只留边缘折射与流光带，玻璃感仍在但不会聚成一块亮斑。
+  final bool pool;
 
   @override
   Widget build(BuildContext context) {
@@ -99,7 +104,27 @@ class LiquidGlass extends StatelessWidget {
           if (sigma > 0.4)
             Positioned.fill(
               child: BackdropFilter(
-                filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+                // 真玻璃不是「糊成一片」，而是糊的同时把背景的对比度和
+                // 饱和度一起抬起来：磨砂把细节抹平，色相反而更艳。
+                // 以前只做纯高斯模糊，透过来的背景是灰扑扑的，
+                // 所以看着像「毛玻璃贴纸」而不是玻璃。
+                //
+                // 这里用 ImageFilter.compose 把「提饱和 + 提亮」的
+                // ColorFilter 和模糊串在同一次 backdrop 采样里完成，
+                // 不会多一遍离屏渲染，代价几乎为零。
+                filter: ui.ImageFilter.compose(
+                  outer: ui.ImageFilter.blur(
+                    sigmaX: sigma * 1.08,
+                    sigmaY: sigma * 1.08,
+                  ),
+                  inner: const ColorFilter.matrix(<double>[
+                    // 饱和度 1.38 + 亮度 +5
+                    1.3256, -0.2761, -0.0495, 0, 5,
+                    -0.1257, 1.1752, -0.0495, 0, 5,
+                    -0.1257, -0.2761, 1.4018, 0, 5,
+                    0, 0, 0, 1, 0,
+                  ]),
+                ),
                 child: const SizedBox.expand(),
               ),
             ),
@@ -169,6 +194,7 @@ class LiquidGlass extends StatelessWidget {
                       // 避免玻璃边缘被染色成「金边/黄边」。
                       accent: isDark ? Colors.white : Colors.black,
                       cornerRadius: borderRadius,
+                      showPool: pool,
                     ),
                   ),
                 ),
@@ -305,11 +331,13 @@ class _LiquidSheenPainter extends CustomPainter {
     required this.isDark,
     required this.accent,
     required this.cornerRadius,
+    this.showPool = true,
   });
 
   final bool isDark;
   final Color accent;
   final double cornerRadius;
+  final bool showPool;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -318,20 +346,42 @@ class _LiquidSheenPainter extends CustomPainter {
     canvas.clipRect(rect);
 
     // 1. 左上角的水滴状光团：最大最亮的一团。
-    final Offset poolCenter = Offset(size.width * 0.16, size.height * 0.02);
-    final double poolRadius = size.shortestSide * 1.05;
+    //
+    //    这里以前是「半径 = 短边 × 1.05」的正圆，圆心又贴着上边缘：
+    //    卡片一矮，圆被上边缘切掉大半，剩下的亮部就是一块方块状白斑
+    //    ——「导出 / 导入卡片左上角的小方框」就是这么来的。
+    //    现在改成按卡片尺寸缩放的椭圆，并且在小卡上自动减弱，
+    //    任何时候都只是一团柔和的反光，不会形成硬边。
+    final double poolScale = (size.shortestSide / 170).clamp(0.42, 1.0);
+    final double poolAlpha = (isDark ? 0.30 : 0.62) * (0.55 + 0.45 * poolScale);
+    final Offset poolCenter = Offset(size.width * 0.14, size.height * 0.04);
+    final double poolWidth = size.width * (0.62 + 0.16 * poolScale);
+    final double poolHeight = size.height * 0.78;
     final Paint pool = Paint()
       ..shader = RadialGradient(
         colors: <Color>[
-          AppColors.alpha(Colors.white, isDark ? 0.36 : 0.78),
-          AppColors.alpha(Colors.white, isDark ? 0.10 : 0.26),
+          AppColors.alpha(Colors.white, poolAlpha),
+          AppColors.alpha(Colors.white, poolAlpha * 0.32),
           Colors.transparent,
         ],
-        stops: const <double>[0.0, 0.38, 1.0],
+        stops: const <double>[0.0, 0.46, 1.0],
       ).createShader(
-        Rect.fromCircle(center: poolCenter, radius: poolRadius),
+        Rect.fromCenter(
+          center: poolCenter,
+          width: poolWidth,
+          height: poolHeight,
+        ),
       );
-    canvas.drawCircle(poolCenter, poolRadius, pool);
+    if (showPool) {
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: poolCenter,
+          width: poolWidth,
+          height: poolHeight,
+        ),
+        pool,
+      );
+    }
 
     // 2. 斜向流动光带：被模糊过的窄条，像液体流动的痕迹。
     final double bandY = size.height * 0.52;
@@ -405,7 +455,8 @@ class _LiquidSheenPainter extends CustomPainter {
   bool shouldRepaint(covariant _LiquidSheenPainter oldDelegate) {
     return oldDelegate.isDark != isDark ||
         oldDelegate.accent != accent ||
-        oldDelegate.cornerRadius != cornerRadius;
+        oldDelegate.cornerRadius != cornerRadius ||
+        oldDelegate.showPool != showPool;
   }
 }
 

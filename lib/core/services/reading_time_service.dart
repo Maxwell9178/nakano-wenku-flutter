@@ -79,6 +79,10 @@ class ReadingTimeService extends ChangeNotifier {
   ///
   /// 走 [BookRepository.update]：读取「此刻磁盘上的最新记录」再加时长，
   /// 因此不会把阅读页同时写入的进度覆盖掉，也不会被进度的写入覆盖掉。
+  ///
+  /// 顺序上先写时长、**立刻通知**，最后才重算雷达图权重：
+  /// 重算要遍历全部书籍，慢的时候能把榜单的刷新拖到几百毫秒之后；
+  /// 它万一抛异常，也不能连带把「榜单该刷新了」这个通知一起吞掉。
   Future<void> _addElapsed(int bookNumber, int elapsedMs) async {
     try {
       final Book? updated = await _books.update(
@@ -89,12 +93,18 @@ class ReadingTimeService extends ChangeNotifier {
       if (updated == null) {
         return;
       }
-      await _tagWeights.recompute(_books.loadAll());
-      // 时长与标签权重都变了，通知排行榜 / 雷达图立刻刷新。
-      notifyListeners();
     } catch (error) {
-      // 计时是附加能力，失败不影响阅读体验。
       debugPrint('[NakanoWenku][reading-time] flush failed: $error');
+      return;
+    }
+
+    // 时长已经落盘：先让排行榜 / 详情页拿到新数据，再去做雷达图重算。
+    notifyListeners();
+
+    try {
+      await _tagWeights.recompute(_books.loadAll());
+    } catch (error) {
+      debugPrint('[NakanoWenku][reading-time] tag weight failed: $error');
     }
   }
 }

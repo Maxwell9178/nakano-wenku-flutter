@@ -28,6 +28,11 @@ class AppTopBar extends StatelessWidget {
       brightness == Brightness.dark ? Colors.white : Colors.black,
       brightness == Brightness.dark ? 0.30 : 0.22,
     );
+    // 软件名跟着装饰色走：装了装饰色就用它，没装保持原来的正文色，
+    // 免得没挑颜色的用户突然看到一块突兀的彩色标题。
+    final Color titleColor = AppColors.decoration == null
+        ? AppColors.textPrimary(brightness)
+        : AppColors.alpha(AppColors.accent(brightness), 0.98);
 
     return Padding(
       padding: padding ?? const EdgeInsets.fromLTRB(24, 10, 24, 0),
@@ -55,7 +60,7 @@ class AppTopBar extends StatelessWidget {
                         fontSize: 21,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 2.6,
-                        color: AppColors.textPrimary(brightness),
+                        color: titleColor,
                       ),
                     ),
                     const SizedBox(height: 5),

@@ -28,11 +28,11 @@ class AppConstants {
   // ---------------- 版本信息 ----------------
 
   /// 需与 pubspec.yaml 的 version 保持一致。
-  /// 版本渠道标注：当前公开发布的是「公开版」。
-  static const String releaseChannel = '公开版';
+  /// 版本渠道标注：1.1.2 起为正式版。
+  static const String releaseChannel = '正式版';
 
-  static const String versionName = '1.1.1';
-  static const int versionCode = 11;
+  static const String versionName = '1.1.2';
+  static const int versionCode = 12;
 
   /// 形如「v1.0.6 · 公开版」，界面上展示版本号统一用它。
   static String get versionLabel => 'v$versionName · $releaseChannel';

@@ -183,7 +183,8 @@ class _ShelfScrubberState extends State<ShelfScrubber> {
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
                             colors: <Color>[
-                              AppColors.alpha(Colors.white, isDark ? 0.92 : 1.0),
+                              AppColors.alpha(
+                                  Colors.white, isDark ? 0.92 : 1.0),
                               AppColors.alpha(accent, 0.88),
                             ],
                           ),

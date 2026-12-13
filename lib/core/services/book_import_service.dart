@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/book.dart';
@@ -8,6 +9,15 @@ import '../platform/platform_store.dart';
 import 'book_parser.dart';
 import 'book_repository.dart';
 import 'chapter_repository.dart';
+
+/// 后台 isolate 里执行的解析入口。
+///
+/// 解析一本几百页的 EPUB 会在主 isolate 上占满几十毫秒到数秒，
+/// 期间 UI 线程被冻结：低端机/国产 ROM 会直接把应用判定为无响应并静默杀掉，
+/// 表现就是「一导入书就莫名退出」。放到独立 isolate 后主线程始终可响应。
+Future<List<ParsedBook>> _parsePathInBackground(String path) {
+  return const BookParser().parseFile(path);
+}
 
 /// 多卷导入策略。
 enum VolumeImportMode {
@@ -161,7 +171,7 @@ class BookImportService {
       try {
         final List<ParsedBook> parsed = source.bytes != null
             ? await _parser.parseBytes(source.name, source.bytes!)
-            : await _parser.parseFile(source.path!);
+            : await _parseFileSafely(source.path!);
         for (final ParsedBook document in parsed) {
           volumes.add(ImportedVolume(
             document: document,
@@ -190,9 +200,25 @@ class BookImportService {
           message: message,
         ));
       }
+
+      // 每个文件之间让出一次事件循环：进度卡片能刷新，系统也不会
+      // 认为应用长时间无响应。
+      await Future<void>.delayed(Duration.zero);
     }
 
     return ImportPlan(volumes: volumes, failures: failures, totalFiles: total);
+  }
+
+  /// 优先在后台 isolate 解析；isolate 不可用时退回当前 isolate。
+  Future<List<ParsedBook>> _parseFileSafely(String path) async {
+    if (!kIsWeb) {
+      try {
+        return await compute(_parsePathInBackground, path);
+      } catch (_) {
+        // isolate 创建失败（极少见）时继续用同步解析，保证导入不中断。
+      }
+    }
+    return _parser.parseFile(path);
   }
 
   /// 第二步：按策略分组写库，生成书籍与章节目录。
@@ -204,6 +230,35 @@ class BookImportService {
     List<String> tags = const <String>[],
     Book? targetBook,
     void Function(ImportProgress progress)? onProgress,
+  }) async {
+    try {
+      return await _commitInternal(
+        plan,
+        mode: mode,
+        mergeSelection: mergeSelection,
+        mergeOrder: mergeOrder,
+        tags: tags,
+        targetBook: targetBook,
+        onProgress: onProgress,
+      );
+    } catch (error) {
+      // 落盘阶段任何异常都不向上抛：导入页据此弹失败提示，
+      // 而不是让一次 IO 异常把整个应用带走（闪退的常见来源）。
+      return ImportOutcome(
+        books: const <Book>[],
+        failures: <String>['写入书架失败：$error'],
+      );
+    }
+  }
+
+  Future<ImportOutcome> _commitInternal(
+    ImportPlan plan, {
+    required VolumeImportMode mode,
+    required Set<int> mergeSelection,
+    required List<int>? mergeOrder,
+    required List<String> tags,
+    required Book? targetBook,
+    required void Function(ImportProgress progress)? onProgress,
   }) async {
     if (!plan.hasVolumes) {
       return ImportOutcome(books: const <Book>[], failures: plan.failures);

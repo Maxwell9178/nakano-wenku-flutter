@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
+import '../../core/settings/app_settings.dart';
 import '../../core/widgets/grid_background.dart';
+import '../vibrant/vibrant_home_page.dart';
 import 'tabs/bookshelf_tab.dart';
 import 'tabs/profile_tab.dart';
 import 'tabs/search_tab.dart';
@@ -52,6 +55,16 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final Brightness brightness = Theme.of(context).brightness;
+    final bool vibrant = context.watch<AppSettingsController>().isVibrant;
+
+    if (vibrant) {
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: brightness == Brightness.dark
+            ? SystemUiOverlayStyle.light
+            : SystemUiOverlayStyle.dark,
+        child: const VibrantHomePage(),
+      );
+    }
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: brightness == Brightness.dark

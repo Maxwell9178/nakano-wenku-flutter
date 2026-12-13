@@ -265,13 +265,21 @@ class ImportController extends ChangeNotifier {
           : ImportSource.file(entry.path);
     }).toList();
 
-    final ImportPlan plan = await _importService.prepareSources(
-      sources,
-      onProgress: _handleProgress,
-    );
-    _failures = plan.failures;
-    notifyListeners();
-    return plan;
+    try {
+      final ImportPlan plan = await _importService.prepareSources(
+        sources,
+        onProgress: _handleProgress,
+      );
+      _failures = plan.failures;
+      notifyListeners();
+      return plan;
+    } catch (error) {
+      // 兜底：解析阶段再刁钻的异常也只变成一条失败提示，不阻断界面。
+      _failures = <String>['解析失败：$error'];
+      _importing = false;
+      notifyListeners();
+      return null;
+    }
   }
 
   /// 按策略写库。
@@ -286,19 +294,25 @@ class ImportController extends ChangeNotifier {
     List<String> tags = const <String>[],
     Book? targetBook,
   }) async {
-    final ImportOutcome outcome = await _importService.commit(
-      plan,
-      mode: mode,
-      mergeSelection: mergeSelection,
-      mergeOrder: mergeOrder,
-      tags: tags,
-      targetBook: targetBook,
-      onProgress: _handleProgress,
-    );
-    _failures = outcome.failures;
-    _importing = false;
-    notifyListeners();
-    return outcome;
+    try {
+      final ImportOutcome outcome = await _importService.commit(
+        plan,
+        mode: mode,
+        mergeSelection: mergeSelection,
+        mergeOrder: mergeOrder,
+        tags: tags,
+        targetBook: targetBook,
+        onProgress: _handleProgress,
+      );
+      _failures = outcome.failures;
+      return outcome;
+    } catch (error) {
+      _failures = <String>['写入失败：$error'];
+      return null;
+    } finally {
+      _importing = false;
+      notifyListeners();
+    }
   }
 
   /// 取消（例如用户在多卷弹窗上点了取消）：只清理忙碌状态，不写库。
